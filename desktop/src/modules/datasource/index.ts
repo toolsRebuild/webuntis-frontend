@@ -1,5 +1,8 @@
+import { h } from "@/core/dom";
+import { icon } from "@/core/icons";
 import { defineModule } from "@/core/module";
 import type { SettingsStore } from "@/core/settings";
+import { openLogin } from "@/ui/login";
 
 const isCLI = (s: SettingsStore) => s.get("backend.provider") === "cli";
 const isSample = (s: SettingsStore) => !isCLI(s);
@@ -13,6 +16,9 @@ export default defineModule({
   id: "datasource",
   title: "Data source",
   icon: "database",
+  commands: [
+    { id: "datasource.login", title: "Log in to WebUntis", icon: "login", keywords: ["account", "sign in", "untis init"], run: (ctx) => void openLogin(ctx) },
+  ],
   settings: [
     {
       id: "datasource",
@@ -20,8 +26,22 @@ export default defineModule({
       icon: "database",
       order: 5,
       description:
-        "Sample data is fully fictional and needs no account. The untis CLI shows your real timetable; set it up once with `untis init` in a terminal.",
+        "Sample data is fully fictional and needs no account. The untis CLI shows your real timetable; log in once and it is set up for you.",
       fields: [
+        {
+          key: "datasource.login",
+          type: "custom",
+          label: "WebUntis account",
+          description: "Log in with your school, username and password. The app runs untis init for you and switches to the untis CLI.",
+          default: null,
+          wide: false,
+          keywords: ["login", "sign in", "password", "school", "untis init"],
+          render: (ctx) => {
+            const btn = h("button", { type: "button", class: "btn" }, icon("login", 16), ctx.i18n.t("Log in to WebUntis…"));
+            btn.addEventListener("click", () => void openLogin(ctx));
+            return btn;
+          },
+        },
         {
           key: "backend.provider",
           type: "segmented",

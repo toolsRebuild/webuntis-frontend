@@ -4,6 +4,29 @@ All notable changes to this project. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions
 follow [Semantic Versioning](https://semver.org/).
 
+## [1.3.0] - 2026-11-28
+
+Log in from the app: no terminal needed to see your real timetable.
+
+### Added
+
+- **Log in** in the top bar while sample data is shown, in the error
+  banner when the CLI is not set up or WebUntis rejected the login, under
+  **Settings › Data source › WebUntis account** and in the command
+  palette. The dialog finds your school while you type its name or town
+  (or takes any WebUntis URL you paste), then asks for username and
+  password.
+- Behind it the backend runs `untis init` of the bundled CLI
+  (`/api/setup/schools`, `/api/setup/login`): the CLI tests the login,
+  then saves its config, and the data source switches to the untis CLI.
+  The password only passes through the CLI's standard input; it is not
+  logged and not stored in the app's settings.
+
+### Changed
+
+- The bundled `untis` CLI is now version 1.2.0, which lists schools as
+  JSON for the login dialog (`untis init --search NAME --list`).
+
 ## [1.2.0] - 2026-11-28
 
 The `untis` CLI now comes with the app: no Python, pipx or Chromium to
@@ -115,6 +138,7 @@ First release.
   including two-key sequences.
 - 127 settings in 20 sections, with search, import, export and reset.
 
+[1.3.0]: https://github.com/toolsRebuild/webuntis-frontend/releases/tag/v1.3.0
 [1.2.0]: https://github.com/toolsRebuild/webuntis-frontend/releases/tag/v1.2.0
 [1.1.1]: https://github.com/seesee010/webuntis-frontend/releases/tag/v1.1.1
 [1.1.0]: https://github.com/seesee010/webuntis-frontend/releases/tag/v1.1.0

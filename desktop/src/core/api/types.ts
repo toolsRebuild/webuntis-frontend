@@ -196,6 +196,23 @@ export interface Status {
 
 export type SettingsDocument = Record<string, unknown>;
 
+/** A school found by `untis init --search NAME --list`. */
+export interface School {
+  name: string;
+  address: string;
+  server: string;
+  school: string;
+  /** The login page; what the login sends back as url. */
+  url: string;
+}
+
+/** What the login dialog sends to `untis init`. */
+export interface Account {
+  url: string;
+  username: string;
+  password: string;
+}
+
 /** How the running app was installed; decides which release file fits. */
 export type InstallKind = "web" | "appimage" | "portable" | "deb" | "rpm" | "nsis" | "msi" | "dmg" | "unknown";
 

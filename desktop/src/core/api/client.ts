@@ -1,9 +1,11 @@
 import type {
+  Account,
   BackendEvent,
   Change,
   ErrorInfo,
   ErrorKind,
   Lookup,
+  School,
   SettingsDocument,
   Snapshot,
   Status,
@@ -141,6 +143,17 @@ export class ApiClient {
   /** Restarts the web edition into the version it just installed. */
   restartBackend(): Promise<UpdateStatus> {
     return this.request("POST", "/api/update/restart");
+  }
+
+  /** Schools matching a name or town, for the login (untis init --list). */
+  schools(query: string): Promise<School[]> {
+    return this.request("GET", `/api/setup/schools?q=${encodeURIComponent(query)}`);
+  }
+
+  /** Sets the untis CLI up with untis init and switches the data source to
+   * it. The CLI tests the login before it saves anything. */
+  login(account: Account): Promise<{ who: string }> {
+    return this.request("POST", "/api/setup/login", account);
   }
 
   /** Subscribes to the backend's server-sent events. Returns a function

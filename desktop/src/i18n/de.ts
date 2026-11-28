@@ -27,10 +27,10 @@ export const de: Dictionary = {
   "Retry": "Erneut versuchen",
   "Dismiss": "Schließen",
   "This view failed to render: {error}": "Diese Ansicht konnte nicht angezeigt werden: {error}",
-  "The untis CLI is not set up. Check the data source in the settings, or switch to sample data.":
-    "Die untis-CLI ist nicht eingerichtet. Prüfe die Datenquelle in den Einstellungen oder wechsle zu Beispieldaten.",
-  "WebUntis rejected the login. Run `untis init` in a terminal to update your credentials.":
-    "WebUntis hat die Anmeldung abgelehnt. Führe `untis init` im Terminal aus, um die Zugangsdaten zu aktualisieren.",
+  "The untis CLI is not set up yet. Log in to WebUntis, or check the data source in the settings.":
+    "Die untis-CLI ist noch nicht eingerichtet. Melde dich bei WebUntis an oder prüfe die Datenquelle in den Einstellungen.",
+  "WebUntis rejected the login. Log in again to update your credentials.":
+    "WebUntis hat die Anmeldung abgelehnt. Melde dich erneut an, um die Zugangsdaten zu aktualisieren.",
   "WebUntis could not be reached. Cached data is shown where available.":
     "WebUntis ist nicht erreichbar. Wo möglich werden zwischengespeicherte Daten angezeigt.",
   "The local backend is not reachable.": "Das lokale Backend ist nicht erreichbar.",
@@ -305,8 +305,36 @@ export const de: Dictionary = {
   'Write "tomorrow" or "in 3 days" instead of the date.': "„morgen“ oder „in 3 Tagen“ statt des Datums schreiben.",
 
   // --- data source ---------------------------------------------------------
-  "Sample data is fully fictional and needs no account. The untis CLI shows your real timetable; set it up once with `untis init` in a terminal.":
-    "Beispieldaten sind frei erfunden und brauchen kein Konto. Die untis-CLI zeigt deinen echten Stundenplan; richte sie einmal mit `untis init` im Terminal ein.",
+  "Sample data is fully fictional and needs no account. The untis CLI shows your real timetable; log in once and it is set up for you.":
+    "Beispieldaten sind frei erfunden und brauchen kein Konto. Die untis-CLI zeigt deinen echten Stundenplan; melde dich einmal an, dann wird sie für dich eingerichtet.",
+  "WebUntis account": "WebUntis-Konto",
+  "Log in with your school, username and password. The app runs untis init for you and switches to the untis CLI.":
+    "Mit Schule, Benutzername und Passwort anmelden. Die App führt untis init für dich aus und wechselt zur untis-CLI.",
+  "Log in to WebUntis…": "Bei WebUntis anmelden…",
+  "Log in to WebUntis": "Bei WebUntis anmelden",
+  "account": "Konto",
+  "sign in": "einloggen",
+
+  // --- login dialog --------------------------------------------------------
+  "Log in": "Anmelden",
+  "Log in to WebUntis to see your real timetable": "Bei WebUntis anmelden, um deinen echten Stundenplan zu sehen",
+  "Name or town of your school, or a WebUntis URL": "Name oder Ort deiner Schule, oder eine WebUntis-URL",
+  "Schools": "Schulen",
+  "Username": "Benutzername",
+  "Password": "Passwort",
+  "Cancel": "Abbrechen",
+  "Change": "Ändern",
+  "Use this WebUntis address": "Diese WebUntis-Adresse verwenden",
+  "WebUntis address": "WebUntis-Adresse",
+  "Searching…": "Suche…",
+  "No school found. Try the town, or paste a WebUntis URL of your school.":
+    "Keine Schule gefunden. Versuch es mit dem Ort oder füge eine WebUntis-URL deiner Schule ein.",
+  "The app sets up the untis CLI for you (untis init). It tests the login first; your password goes straight to the CLI, which keeps it in its own config folder.":
+    "Die App richtet die untis-CLI für dich ein (untis init). Sie testet zuerst die Anmeldung; dein Passwort geht direkt an die CLI, die es in ihrem eigenen Konfigurationsordner ablegt.",
+  "Checking the login…": "Anmeldung wird geprüft…",
+  "Logged in": "Angemeldet",
+  "Logged in as {who}.": "Angemeldet als {who}.",
+  "WebUntis rejected the username or password.": "WebUntis hat Benutzername oder Passwort abgelehnt.",
   "Source": "Quelle",
   "Refresh every": "Aktualisieren alle",
   "Background refresh interval. 0 turns automatic refreshes off.": "Intervall der Hintergrund-Aktualisierung. 0 schaltet sie aus.",

@@ -17,6 +17,7 @@ import (
 	"github.com/seesee010/webuntis-frontend/backend/internal/domain"
 	"github.com/seesee010/webuntis-frontend/backend/internal/events"
 	"github.com/seesee010/webuntis-frontend/backend/internal/provider"
+	"github.com/seesee010/webuntis-frontend/backend/internal/provider/cli"
 	"github.com/seesee010/webuntis-frontend/backend/internal/provider/sample"
 	"github.com/seesee010/webuntis-frontend/backend/internal/service"
 	"github.com/seesee010/webuntis-frontend/backend/internal/settings"
@@ -223,5 +224,104 @@ func TestEventsReplayMissedChanges(t *testing.T) {
 	bus.Publish(events.TypeChanges, []string{"live"})
 	if got := readEvents(t, r, 1); !strings.Contains(got[0], `"live"`) || !strings.Contains(got[0], "id: ") {
 		t.Errorf("first event without an id = %q", got)
+	}
+}
+
+type fakeSetup struct {
+	schools []cli.School
+	err     error
+	account cli.Account
+}
+
+func (f *fakeSetup) Schools(_ context.Context, q string) ([]cli.School, error) {
+	if q == "none" {
+		return nil, nil
+	}
+	return f.schools, f.err
+}
+
+func (f *fakeSetup) Login(_ context.Context, a cli.Account) (string, error) {
+	f.account = a
+	if f.err != nil {
+		return "", f.err
+	}
+	return "Erika Beispiel, student", nil
+}
+
+func setupServer(t *testing.T, f *fakeSetup) (*httptest.Server, *settings.Store) {
+	t.Helper()
+	store, err := settings.Open(filepath.Join(t.TempDir(), "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	svc := service.New(store, func(settings.Backend) provider.Provider { return sample.New() }, events.NewBus(), log)
+	cfg := Config{Token: token, Version: "test", Setup: func(settings.Backend) Setup { return f }}
+	srv := httptest.NewServer(New(cfg, svc, store, log))
+	t.Cleanup(srv.Close)
+	return srv, store
+}
+
+func TestSetupSchools(t *testing.T) {
+	f := &fakeSetup{schools: []cli.School{{Name: "Musterschule", Server: "z", School: "muster", URL: "https://z.webuntis.com/WebUntis/?school=muster"}}}
+	srv, _ := setupServer(t, f)
+	var got []cli.School
+	if res := do(t, srv, "GET", "/api/setup/schools?q=Muster", "", &got); res.StatusCode != 200 || len(got) != 1 || got[0].URL == "" {
+		t.Errorf("%d %+v", res.StatusCode, got)
+	}
+	var empty []cli.School
+	if do(t, srv, "GET", "/api/setup/schools?q=none", "", &empty); empty == nil {
+		t.Error("no match must be [] not null")
+	}
+	f.err = provider.Errorf(provider.KindBadRequest, "too many schools")
+	var e struct {
+		Error struct{ Kind, Message string }
+	}
+	if res := do(t, srv, "GET", "/api/setup/schools?q=H", "", &e); res.StatusCode != 400 || e.Error.Kind != "bad-request" {
+		t.Errorf("%d %+v", res.StatusCode, e)
+	}
+}
+
+func TestSetupLoginSwitchesToTheCLI(t *testing.T) {
+	f := &fakeSetup{}
+	srv, store := setupServer(t, f)
+	var got map[string]string
+	res := do(t, srv, "POST", "/api/setup/login", `{"url":"https://z.webuntis.com/WebUntis/?school=muster","username":"erika","password":"pw"}`, &got)
+	if res.StatusCode != 200 || got["who"] != "Erika Beispiel, student" {
+		t.Fatalf("%d %v", res.StatusCode, got)
+	}
+	if f.account.Password != "pw" || f.account.Username != "erika" {
+		t.Errorf("account = %+v", f.account)
+	}
+	if store.Backend().Provider != "cli" {
+		t.Errorf("provider = %s", store.Backend().Provider)
+	}
+	// nothing of the login is stored in the GUI settings
+	if data, _ := json.Marshal(store.Get()); strings.Contains(string(data), "pw") || strings.Contains(string(data), "erika") {
+		t.Errorf("settings contain the credentials: %s", data)
+	}
+}
+
+func TestSetupLoginFailureKeepsTheSource(t *testing.T) {
+	f := &fakeSetup{err: provider.Errorf(provider.KindLogin, "login failed: rejected")}
+	srv, store := setupServer(t, f)
+	var e struct {
+		Error struct{ Kind, Message string }
+	}
+	if res := do(t, srv, "POST", "/api/setup/login", `{"url":"u","username":"a","password":"b"}`, &e); res.StatusCode != 403 || e.Error.Kind != "login" {
+		t.Errorf("%d %+v", res.StatusCode, e)
+	}
+	if store.Backend().Provider != "sample" {
+		t.Errorf("provider = %s", store.Backend().Provider)
+	}
+	if res := do(t, srv, "POST", "/api/setup/login", `nope`, nil); res.StatusCode != 400 {
+		t.Errorf("bad body: %d", res.StatusCode)
+	}
+}
+
+func TestSetupOffWithoutConfig(t *testing.T) {
+	srv, _ := server(t)
+	if res := do(t, srv, "GET", "/api/setup/schools?q=x", "", nil); res.StatusCode != 404 {
+		t.Errorf("%d", res.StatusCode)
 	}
 }

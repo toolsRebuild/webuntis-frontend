@@ -3,6 +3,7 @@ import { h, replace } from "@/core/dom";
 import { icon } from "@/core/icons";
 import { Scope } from "@/core/reactive";
 import type { ErrorInfo } from "@/core/api/types";
+import { openLogin } from "@/ui/login";
 import { updateButton } from "./update";
 
 /** Builds the application frame and swaps views on navigation. */
@@ -124,13 +125,28 @@ function statusArea(ctx: AppContext, scope: Scope): HTMLElement {
   scope.watch(ctx.data.overview, render);
   scope.watch(ctx.settings.document, render, false);
   scope.interval(render, 30_000);
-  return h("div", { class: "topbar-status" }, updateButton(ctx, scope), when, btn);
+  return h("div", { class: "topbar-status" }, updateButton(ctx, scope), loginButton(ctx, scope), when, btn);
+}
+
+/** "Log in" while the app shows sample data: the way to the real timetable. */
+function loginButton(ctx: AppContext, scope: Scope): HTMLElement {
+  const label = h("span");
+  const btn = h("button", { type: "button", class: "btn primary login-btn", hidden: true }, icon("login", 16), label);
+  btn.addEventListener("click", () => void openLogin(ctx));
+  const render = () => {
+    btn.hidden = ctx.data.status.get()?.service.provider !== "sample";
+    label.textContent = ctx.i18n.t("Log in");
+    btn.title = ctx.i18n.t("Log in to WebUntis to see your real timetable");
+  };
+  scope.watch(ctx.data.status, render);
+  scope.watch(ctx.settings.document, render, false); // language
+  return btn;
 }
 
 function errorBanner(ctx: AppContext, err: ErrorInfo): HTMLElement {
   const hints: Partial<Record<ErrorInfo["kind"], string>> = {
-    config: "The untis CLI is not set up. Check the data source in the settings, or switch to sample data.",
-    login: "WebUntis rejected the login. Run `untis init` in a terminal to update your credentials.",
+    config: "The untis CLI is not set up yet. Log in to WebUntis, or check the data source in the settings.",
+    login: "WebUntis rejected the login. Log in again to update your credentials.",
     unreachable: "WebUntis could not be reached. Cached data is shown where available.",
     network: "The local backend is not reachable.",
   };
@@ -140,6 +156,9 @@ function errorBanner(ctx: AppContext, err: ErrorInfo): HTMLElement {
     icon("alert"),
     h("div", null, h("strong", null, ctx.i18n.t(hints[err.kind] ?? "Something went wrong.")), h("div", { class: "small muted" }, err.message)),
     h("div", { class: "spacer" }),
+    err.kind === "config" || err.kind === "login"
+      ? h("button", { class: "btn primary", onclick: () => void openLogin(ctx) }, icon("login", 16), ctx.i18n.t("Log in"))
+      : null,
     h("button", { class: "btn", onclick: () => ctx.router.navigate("/settings") }, ctx.i18n.t("Settings")),
     h("button", { class: "btn", onclick: () => void ctx.data.loadOverview(true) }, ctx.i18n.t("Retry")),
   );

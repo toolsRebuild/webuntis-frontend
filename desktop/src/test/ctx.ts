@@ -24,6 +24,8 @@ export function fakeApi(snap: Snapshot, settings: Record<string, unknown> = {}):
     openUpdatePage: vi.fn(async () => null),
     restartBackend: vi.fn(async () => null),
     events: vi.fn(() => () => {}),
+    schools: vi.fn(async () => []),
+    login: vi.fn(async () => ({ who: "Erika Beispiel, student" })),
   } as unknown as ApiClient;
 }
 

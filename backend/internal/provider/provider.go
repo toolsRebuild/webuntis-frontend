@@ -49,6 +49,7 @@ const (
 	KindNotFound    Kind = "not-found"   // lookup without match
 	KindNoSchool    Kind = "no-school"   // no lessons that day
 	KindCancelled   Kind = "cancelled"   // context cancelled / timeout
+	KindBadRequest  Kind = "bad-request" // input the user has to fix (login dialog)
 	KindInternal    Kind = "internal"    // anything else
 )
 

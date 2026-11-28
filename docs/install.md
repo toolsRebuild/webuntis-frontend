@@ -8,8 +8,8 @@ comes in two editions:
   in your browser. It runs on everything Go supports, including the BSDs.
 
 Both start with fictional **sample data**. To see your real timetable,
-run `untis init` once and switch **Settings › Data source** to
-**untis CLI**. Since 1.2.0 every release ships the
+press **Log in** in the top bar and log in with your school, username and
+password (the app runs `untis init` for you). Since 1.2.0 every release ships the
 [`untis` CLI](https://github.com/toolsRebuild/webuntis-scraper) next to the
 app, so nothing else has to be installed; see
 [The bundled untis CLI](#the-bundled-untis-cli) for where it is.
@@ -96,7 +96,8 @@ over plain HTTP (accounts that need the browser login, i.e. 2FA or SSO,
 need the Python version of the CLI and its path in **Settings › Data
 source › Executable**).
 
-Run `untis init` with that program once, in a terminal:
+The **Log in** button runs `untis init` of that program for you. To run
+it in a terminal instead, this is where it is:
 
 | Installation | `untis` is at |
 |---|---|

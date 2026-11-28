@@ -23,6 +23,12 @@ type Runner interface {
 	Run(ctx context.Context, name string, args []string) (Result, error)
 }
 
+// InputRunner executes a program with data on its standard input (the
+// password for `untis init`).
+type InputRunner interface {
+	RunInput(ctx context.Context, name string, args []string, stdin []byte) (Result, error)
+}
+
 // ExecRunner runs programs with os/exec.
 type ExecRunner struct {
 	// Env is appended to the current environment.
@@ -30,8 +36,16 @@ type ExecRunner struct {
 }
 
 func (r ExecRunner) Run(ctx context.Context, name string, args []string) (Result, error) {
+	return r.RunInput(ctx, name, args, nil)
+}
+
+// RunInput is Run with stdin; nil stdin reads nothing (the null device).
+func (r ExecRunner) RunInput(ctx context.Context, name string, args []string, stdin []byte) (Result, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Env = append(os.Environ(), r.Env...)
+	if stdin != nil {
+		cmd.Stdin = bytes.NewReader(stdin)
+	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 

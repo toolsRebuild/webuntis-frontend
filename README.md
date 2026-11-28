@@ -42,7 +42,7 @@ The screenshot shows the built-in sample data: the school, subjects, teachers an
 
 The app never talks to WebUntis itself. Login, sessions, caching and every
 API call stay in the `untis` CLI; this app runs it, turns its JSON into a
-clean model and gives you a GUI on top: 128 settings in 20 sections, a
+clean model and gives you a GUI on top: 129 settings in 20 sections, a
 rebindable shortcut for every command, and per-subject names, colours and
 emoji.
 
@@ -105,23 +105,24 @@ make dev           # Vite on http://localhost:1420
 
 ## 🔑 Using your real timetable
 
-1. Set up the CLI once. Every release ships the `untis` CLI next to the
-   app ([where to find it](docs/install.md#the-bundled-untis-cli)), so you
-   only run:
+Press **Log in** in the top bar (or **Settings › Data source › WebUntis
+account**), find your school by name or town (or paste any WebUntis URL of
+it), and enter your username and password. The app runs `untis init` of the
+bundled CLI for you: the CLI tests the login, saves its config, and the
+data source switches to **untis CLI**. The password goes straight to the
+CLI's standard input and is never stored in the app's settings.
 
-   ```bash
-   untis init
-   ```
+In a terminal, `untis init` does the same
+([where the bundled CLI is](docs/install.md#the-bundled-untis-cli)); then
+switch **Settings › Data source** to **untis CLI** yourself. Built from
+source, get the CLI from the
+[webuntis-scraper releases](https://github.com/toolsRebuild/webuntis-scraper/releases/latest)
+(or `pipx install git+https://github.com/toolsRebuild/webuntis-scraper`
+for the Python version, needed for 2FA/SSO accounts).
 
-   Built from source, install the CLI yourself: download it from the
-   [webuntis-scraper releases](https://github.com/toolsRebuild/webuntis-scraper/releases/latest)
-   (or `pipx install git+https://github.com/toolsRebuild/webuntis-scraper`
-   for the Python version).
-
-2. In the app, open **Settings › Data source** and switch the source to
-   **untis CLI**. The executable, transport, cache age (`--max-age`),
-   offline mode, `--config`/`--env` paths, extra arguments and the timeout
-   are all configurable there.
+The executable, transport, cache age (`--max-age`), offline mode,
+`--config`/`--env` paths, extra arguments and the timeout are all
+configurable under **Settings › Data source**.
 
 **Status** shows the CLI version, the last refresh and any error. Errors
 from the CLI (missing setup, rejected login, WebUntis unreachable) show up
