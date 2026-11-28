@@ -4,7 +4,7 @@ The app has three parts in one repository:
 
 | Part | Language | Role |
 |---|---|---|
-| `backend/` (`untisd`) | Go | runs the `untis` CLI, caches, refreshes, detects changes, serves an API |
+| `backend/` (`untisd`) | Go | runs `untis` (built in as the webuntis-scraper library, or a separate program), caches, refreshes, detects changes, serves an API |
 | `desktop/src/` | TypeScript | the user interface, built from modules |
 | `desktop/src-tauri/` | Rust | the desktop window; starts `untisd` and connects the two |
 
@@ -12,7 +12,7 @@ The app has three parts in one repository:
 
 ```
 cmd/untisd ──▶ api ──▶ service ──▶ provider ──┬──▶ sample   (fictional data)
-                │          │                  └──▶ cli      (runs `untis`)
+                │          │                  └──▶ cli      (runs `untis`: built in, or a program)
                 │          ├──▶ changes                          │
                 │          └──▶ events                      untisjson ──▶ domain
                 ├──▶ settings
@@ -31,8 +31,13 @@ cmd/untisd ──▶ api ──▶ service ──▶ provider ──┬──▶
   `not-found`, …) so the UI can explain them.
   - **sample** builds a deterministic, fully fictional school relative to
     the current week, with every lesson state in every week.
-  - **cli** runs `untis` through a `Runner` interface (tests use a fake)
-    and maps the CLI's exit codes onto error kinds.
+  - **cli** runs `untis` through a `Runner` interface and maps its exit
+    codes onto error kinds. `LibRunner` runs the untis code compiled into
+    `untisd` (`github.com/toolsRebuild/webuntis-scraper/go/untis`, the
+    default); `ExecRunner` runs a configured program instead (the Python
+    version for 2FA/SSO). Both answer the same way, so nothing else
+    depends on which one is used. `Setup` runs `untis init` for the login
+    dialog the same way.
 - **service** owns the active provider, caches snapshots per window,
   coalesces concurrent requests, refreshes an overview window in the
   background, diffs it with **changes** and publishes on **events**. It
@@ -230,4 +235,5 @@ has stale entries.
   settings controls, the theme engine and the translation coverage.
 - **Rust**: the handshake parser of the desktop shell.
 
-All test data is made up; no test runs the real `untis` CLI.
+All test data is made up and no test talks to a real WebUntis: the
+built-in `untis` is tested against a fake school search.

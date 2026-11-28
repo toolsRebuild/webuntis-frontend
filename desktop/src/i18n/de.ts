@@ -305,11 +305,11 @@ export const de: Dictionary = {
   'Write "tomorrow" or "in 3 days" instead of the date.': "„morgen“ oder „in 3 Tagen“ statt des Datums schreiben.",
 
   // --- data source ---------------------------------------------------------
-  "Sample data is fully fictional and needs no account. The untis CLI shows your real timetable; log in once and it is set up for you.":
-    "Beispieldaten sind frei erfunden und brauchen kein Konto. Die untis-CLI zeigt deinen echten Stundenplan; melde dich einmal an, dann wird sie für dich eingerichtet.",
+  "Sample data is fully fictional and needs no account. Log in once to see your real timetable; untis is built into the app.":
+    "Beispieldaten sind frei erfunden und brauchen kein Konto. Melde dich einmal an, um deinen echten Stundenplan zu sehen; untis ist in die App eingebaut.",
   "WebUntis account": "WebUntis-Konto",
-  "Log in with your school, username and password. The app runs untis init for you and switches to the untis CLI.":
-    "Mit Schule, Benutzername und Passwort anmelden. Die App führt untis init für dich aus und wechselt zur untis-CLI.",
+  "Log in with your school, username and password. The app sets up untis (untis init) and switches to your real timetable.":
+    "Mit Schule, Benutzername und Passwort anmelden. Die App richtet untis ein (untis init) und wechselt zu deinem echten Stundenplan.",
   "Log in to WebUntis…": "Bei WebUntis anmelden…",
   "Log in to WebUntis": "Bei WebUntis anmelden",
   "account": "Konto",
@@ -329,8 +329,8 @@ export const de: Dictionary = {
   "Searching…": "Suche…",
   "No school found. Try the town, or paste a WebUntis URL of your school.":
     "Keine Schule gefunden. Versuch es mit dem Ort oder füge eine WebUntis-URL deiner Schule ein.",
-  "The app sets up the untis CLI for you (untis init). It tests the login first; your password goes straight to the CLI, which keeps it in its own config folder.":
-    "Die App richtet die untis-CLI für dich ein (untis init). Sie testet zuerst die Anmeldung; dein Passwort geht direkt an die CLI, die es in ihrem eigenen Konfigurationsordner ablegt.",
+  "The app tests the login first, then saves it in untis's config folder (as untis init does). The password is not stored in the app's settings.":
+    "Die App testet zuerst die Anmeldung und speichert sie dann im Konfigurationsordner von untis (wie untis init). Das Passwort landet nicht in den Einstellungen der App.",
   "Checking the login…": "Anmeldung wird geprüft…",
   "Logged in": "Angemeldet",
   "Logged in as {who}.": "Angemeldet als {who}.",
@@ -348,12 +348,14 @@ export const de: Dictionary = {
   "Simulated latency": "Simulierte Verzögerung",
   "Delay sample answers to see loading states.": "Beispielantworten verzögern, um Ladezustände zu sehen.",
   "untis executable": "untis-Programm",
-  "Name in PATH or absolute path.": "Name im PATH oder absoluter Pfad.",
+  "Empty uses the untis built into the app. A name in PATH or a path runs that program instead, e.g. the Python version for accounts with 2FA or SSO.":
+    "Leer nutzt das in die App eingebaute untis. Ein Name im PATH oder ein Pfad startet stattdessen dieses Programm, z. B. die Python-Version für Konten mit 2FA oder SSO.",
+  "built in": "eingebaut",
   "Transport": "Transport",
   "How the CLI talks to WebUntis (--transport).": "Wie die CLI mit WebUntis spricht (--transport).",
   "Auto (HTTP, browser as fallback)": "Auto (HTTP, Browser als Rückfall)",
   "HTTP only": "Nur HTTP",
-  "Browser (Playwright)": "Browser (Playwright)",
+  "Browser (Playwright, Python version only)": "Browser (Playwright, nur Python-Version)",
   "Use CLI cache up to": "CLI-Cache nutzen bis",
   "Passed as --max-age, e.g. 5m or 1h. Empty always fetches. Manual refreshes always fetch.":
     "Wird als --max-age übergeben, z. B. 5m oder 1h. Leer lädt immer neu. Manuelles Aktualisieren lädt immer neu.",

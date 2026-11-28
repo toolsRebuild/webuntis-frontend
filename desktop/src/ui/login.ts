@@ -117,7 +117,7 @@ export async function openLogin(ctx: AppContext): Promise<boolean> {
   const form = h(
     "form",
     { class: "login", attrs: { novalidate: "" } },
-    h("p", { class: "small muted" }, t("The app sets up the untis CLI for you (untis init). It tests the login first; your password goes straight to the CLI, which keeps it in its own config folder.")),
+    h("p", { class: "small muted" }, t("The app tests the login first, then saves it in untis's config folder (as untis init does). The password is not stored in the app's settings.")),
     h("label", { class: "login-label" }, t("School")),
     query,
     picked,

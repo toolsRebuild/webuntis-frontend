@@ -6,26 +6,36 @@ follow [Semantic Versioning](https://semver.org/).
 
 ## [1.3.0] - 2026-11-28
 
-Log in from the app: no terminal needed to see your real timetable.
+One program, and logging in happens in the app: download, start, press
+**Log in**.
 
 ### Added
 
 - **Log in** in the top bar while sample data is shown, in the error
-  banner when the CLI is not set up or WebUntis rejected the login, under
+  banner when untis is not set up or WebUntis rejected the login, under
   **Settings › Data source › WebUntis account** and in the command
   palette. The dialog finds your school while you type its name or town
   (or takes any WebUntis URL you paste), then asks for username and
-  password.
-- Behind it the backend runs `untis init` of the bundled CLI
-  (`/api/setup/schools`, `/api/setup/login`): the CLI tests the login,
-  then saves its config, and the data source switches to the untis CLI.
-  The password only passes through the CLI's standard input; it is not
-  logged and not stored in the app's settings.
+  password. The login is tested before anything is saved; afterwards the
+  app switches to your real timetable. The password is not logged and
+  not stored in the app's settings.
 
 ### Changed
 
-- The bundled `untis` CLI is now version 1.2.0, which lists schools as
-  JSON for the login dialog (`untis init --search NAME --list`).
+- `untis` is built into `untisd` as a library (webuntis-scraper 1.3.0,
+  `github.com/toolsRebuild/webuntis-scraper/go/untis`, pinned in
+  `backend/go.mod`). Releases no longer carry a separate `untis`
+  program, and nothing has to be installed besides the app. The login and
+  data live where the `untis` command keeps them (`~/.config/untis/`), so
+  a separately installed `untis` shares them.
+- **Settings › Data source › untis executable** is empty by default,
+  which uses the built-in `untis`. A name or path there runs that program
+  instead, e.g. the Python version for accounts with 2FA or SSO.
+
+### Removed
+
+- The `untis` program next to the app (1.2.0) and `UNTIS_CLI_VERSION`;
+  the library version in `backend/go.mod` replaces both.
 
 ## [1.2.0] - 2026-11-28
 

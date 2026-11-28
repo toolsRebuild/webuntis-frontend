@@ -26,13 +26,13 @@ export default defineModule({
       icon: "database",
       order: 5,
       description:
-        "Sample data is fully fictional and needs no account. The untis CLI shows your real timetable; log in once and it is set up for you.",
+        "Sample data is fully fictional and needs no account. Log in once to see your real timetable; untis is built into the app.",
       fields: [
         {
           key: "datasource.login",
           type: "custom",
           label: "WebUntis account",
-          description: "Log in with your school, username and password. The app runs untis init for you and switches to the untis CLI.",
+          description: "Log in with your school, username and password. The app sets up untis (untis init) and switches to your real timetable.",
           default: null,
           wide: false,
           keywords: ["login", "sign in", "password", "school", "untis init"],
@@ -108,8 +108,9 @@ export default defineModule({
           key: "backend.cli.binary",
           type: "text",
           label: "untis executable",
-          description: "Name in PATH or absolute path.",
-          default: "untis",
+          description: "Empty uses the untis built into the app. A name in PATH or a path runs that program instead, e.g. the Python version for accounts with 2FA or SSO.",
+          default: "",
+          placeholder: "built in",
           monospace: true,
           visibleIf: isCLI,
         },
@@ -122,7 +123,7 @@ export default defineModule({
           options: [
             { value: "auto", label: "Auto (HTTP, browser as fallback)" },
             { value: "http", label: "HTTP only" },
-            { value: "browser", label: "Browser (Playwright)" },
+            { value: "browser", label: "Browser (Playwright, Python version only)" },
           ],
           visibleIf: isCLI,
         },

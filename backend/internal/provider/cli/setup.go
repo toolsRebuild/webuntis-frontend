@@ -31,9 +31,10 @@ type Account struct {
 	Password string `json:"password"`
 }
 
-// Setup sets the CLI up through `untis init`, for the GUI's login: the
-// GUI never writes the CLI's config or credentials itself, and the
-// password only passes through the CLI's standard input.
+// Setup sets untis up through `untis init`, for the GUI's login: the GUI
+// never writes untis's config or credentials itself, and the password
+// only passes through untis init's standard input (in-process for the
+// built-in untis).
 type Setup struct {
 	binary  string
 	dir     string
@@ -42,12 +43,17 @@ type Setup struct {
 	run     InputRunner
 }
 
-// NewSetup uses the binary and paths of cfg. A nil runner uses ExecRunner.
+// NewSetup uses the binary and paths of cfg. A nil runner uses the
+// built-in untis for an empty Binary and runs the program otherwise.
 func NewSetup(cfg Config, run InputRunner) *Setup {
 	if run == nil {
-		run = ExecRunner{Env: []string{"NO_COLOR=1"}}
+		run = runnerFor(cfg.Binary)
 	}
-	s := &Setup{binary: Resolve(cfg.Binary), run: run, timeout: cfg.Timeout}
+	binary := cfg.Binary
+	if binary != "" {
+		binary = Resolve(binary)
+	}
+	s := &Setup{binary: binary, run: run, timeout: cfg.Timeout}
 	if s.timeout <= 0 {
 		s.timeout = 2 * time.Minute
 	}
