@@ -50,7 +50,7 @@ func DefaultBackend() Backend {
 		DaysAhead:      60,
 		DetectChanges:  true,
 		CLI: CLIOptions{
-			Binary:     "untis",
+			Binary:     "", // the built-in untis
 			Transport:  "auto",
 			MaxAge:     "5m",
 			ExtraArgs:  []string{},
@@ -87,9 +87,6 @@ func BackendFrom(doc Document) Backend {
 	}
 	if b.DaysAhead < 1 {
 		b.DaysAhead = 1
-	}
-	if b.CLI.Binary == "" {
-		b.CLI.Binary = "untis"
 	}
 	if b.CLI.TimeoutSec <= 0 {
 		b.CLI.TimeoutSec = 120

@@ -20,6 +20,7 @@ import (
 
 	"github.com/seesee010/webuntis-frontend/backend/internal/events"
 	"github.com/seesee010/webuntis-frontend/backend/internal/provider"
+	"github.com/seesee010/webuntis-frontend/backend/internal/provider/cli"
 	"github.com/seesee010/webuntis-frontend/backend/internal/service"
 	"github.com/seesee010/webuntis-frontend/backend/internal/settings"
 	"github.com/seesee010/webuntis-frontend/backend/internal/update"
@@ -36,6 +37,15 @@ type Config struct {
 	// Restart restarts the web edition after an update. Nil when the
 	// program cannot restart itself (the desktop shell restarts instead).
 	Restart func() error
+	// Setup runs `untis init` for the login dialog, with the CLI options
+	// of the current settings; nil turns /api/setup off.
+	Setup func(settings.Backend) Setup
+}
+
+// Setup is the CLI's `untis init` (cli.Setup).
+type Setup interface {
+	Schools(ctx context.Context, query string) ([]cli.School, error)
+	Login(ctx context.Context, a cli.Account) (string, error)
 }
 
 // DefaultOrigins are the origins the desktop shell and dev server use.
@@ -75,6 +85,8 @@ func New(cfg Config, svc *service.Service, store *settings.Store, log *slog.Logg
 	mux.HandleFunc("POST /api/update/apply", s.updateApply)
 	mux.HandleFunc("POST /api/update/page", s.updatePage)
 	mux.HandleFunc("POST /api/update/restart", s.updateRestart)
+	mux.HandleFunc("GET /api/setup/schools", s.setupSchools)
+	mux.HandleFunc("POST /api/setup/login", s.setupLogin)
 	return s.recover(s.cors(s.auth(mux)))
 }
 
@@ -376,6 +388,57 @@ func (s *Server) updateRestart(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusAccepted, st)
 }
 
+// --- login (untis init) -----------------------------------------------------
+
+func (s *Server) setup(w http.ResponseWriter) Setup {
+	if s.cfg.Setup == nil {
+		writeError(w, http.StatusNotFound, "not-found", "the login is not available")
+		return nil
+	}
+	return s.cfg.Setup(s.store.Backend())
+}
+
+// setupSchools lists the schools matching ?q= for the login dialog.
+func (s *Server) setupSchools(w http.ResponseWriter, r *http.Request) {
+	setup := s.setup(w)
+	if setup == nil {
+		return
+	}
+	schools, err := setup.Schools(r.Context(), r.URL.Query().Get("q"))
+	if err != nil {
+		writeProviderError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, orEmpty(schools))
+}
+
+// setupLogin runs untis init with the dialog's school, username and
+// password. On success the data source switches to the CLI and a refresh
+// starts; the password is neither logged nor kept here.
+func (s *Server) setupLogin(w http.ResponseWriter, r *http.Request) {
+	setup := s.setup(w)
+	if setup == nil {
+		return
+	}
+	var a cli.Account
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&a); err != nil {
+		writeError(w, http.StatusBadRequest, "bad-request", "body must be a JSON object with url, username and password")
+		return
+	}
+	who, err := setup.Login(r.Context(), a)
+	if err != nil {
+		writeProviderError(w, err)
+		return
+	}
+	s.log.Info("logged in through untis init", "user", who)
+	if err := s.store.Patch(settings.Document{"backend": map[string]any{"provider": "cli"}}); err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", err.Error())
+		return
+	}
+	s.svc.Kick()
+	writeJSON(w, http.StatusOK, map[string]string{"who": who})
+}
+
 func writeUpdateError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, update.ErrNothingToDo), errors.Is(err, update.ErrBusy):
@@ -426,6 +489,8 @@ func writeProviderError(w http.ResponseWriter, err error) {
 	switch kind {
 	case provider.KindNotFound:
 		status = http.StatusNotFound
+	case provider.KindBadRequest:
+		status = http.StatusBadRequest
 	case provider.KindConfig:
 		status = http.StatusFailedDependency
 	case provider.KindLogin:

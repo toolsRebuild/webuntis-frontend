@@ -1,5 +1,8 @@
+import { h } from "@/core/dom";
+import { icon } from "@/core/icons";
 import { defineModule } from "@/core/module";
 import type { SettingsStore } from "@/core/settings";
+import { openLogin } from "@/ui/login";
 
 const isCLI = (s: SettingsStore) => s.get("backend.provider") === "cli";
 const isSample = (s: SettingsStore) => !isCLI(s);
@@ -13,6 +16,9 @@ export default defineModule({
   id: "datasource",
   title: "Data source",
   icon: "database",
+  commands: [
+    { id: "datasource.login", title: "Log in to WebUntis", icon: "login", keywords: ["account", "sign in", "untis init"], run: (ctx) => void openLogin(ctx) },
+  ],
   settings: [
     {
       id: "datasource",
@@ -20,8 +26,22 @@ export default defineModule({
       icon: "database",
       order: 5,
       description:
-        "Sample data is fully fictional and needs no account. The untis CLI shows your real timetable; set it up once with `untis init` in a terminal.",
+        "Sample data is fully fictional and needs no account. Log in once to see your real timetable; untis is built into the app.",
       fields: [
+        {
+          key: "datasource.login",
+          type: "custom",
+          label: "WebUntis account",
+          description: "Log in with your school, username and password. The app sets up untis (untis init) and switches to your real timetable.",
+          default: null,
+          wide: false,
+          keywords: ["login", "sign in", "password", "school", "untis init"],
+          render: (ctx) => {
+            const btn = h("button", { type: "button", class: "btn" }, icon("login", 16), ctx.i18n.t("Log in to WebUntis…"));
+            btn.addEventListener("click", () => void openLogin(ctx));
+            return btn;
+          },
+        },
         {
           key: "backend.provider",
           type: "segmented",
@@ -88,8 +108,9 @@ export default defineModule({
           key: "backend.cli.binary",
           type: "text",
           label: "untis executable",
-          description: "Name in PATH or absolute path.",
-          default: "untis",
+          description: "Empty uses the untis built into the app. A name in PATH or a path runs that program instead, e.g. the Python version for accounts with 2FA or SSO.",
+          default: "",
+          placeholder: "built in",
           monospace: true,
           visibleIf: isCLI,
         },
@@ -102,7 +123,7 @@ export default defineModule({
           options: [
             { value: "auto", label: "Auto (HTTP, browser as fallback)" },
             { value: "http", label: "HTTP only" },
-            { value: "browser", label: "Browser (Playwright)" },
+            { value: "browser", label: "Browser (Playwright, Python version only)" },
           ],
           visibleIf: isCLI,
         },

@@ -4,6 +4,39 @@ All notable changes to this project. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions
 follow [Semantic Versioning](https://semver.org/).
 
+## [1.3.0] - 2026-11-28
+
+One program, and logging in happens in the app: download, start, press
+**Log in**.
+
+### Added
+
+- **Log in** in the top bar while sample data is shown, in the error
+  banner when untis is not set up or WebUntis rejected the login, under
+  **Settings › Data source › WebUntis account** and in the command
+  palette. The dialog finds your school while you type its name or town
+  (or takes any WebUntis URL you paste), then asks for username and
+  password. The login is tested before anything is saved; afterwards the
+  app switches to your real timetable. The password is not logged and
+  not stored in the app's settings.
+
+### Changed
+
+- `untis` is built into `untisd` as a library (webuntis-scraper 1.3.0,
+  `github.com/toolsRebuild/webuntis-scraper/go/untis`, pinned in
+  `backend/go.mod`). Releases no longer carry a separate `untis`
+  program, and nothing has to be installed besides the app. The login and
+  data live where the `untis` command keeps them (`~/.config/untis/`), so
+  a separately installed `untis` shares them.
+- **Settings › Data source › untis executable** is empty by default,
+  which uses the built-in `untis`. A name or path there runs that program
+  instead, e.g. the Python version for accounts with 2FA or SSO.
+
+### Removed
+
+- The `untis` program next to the app (1.2.0) and `UNTIS_CLI_VERSION`;
+  the library version in `backend/go.mod` replaces both.
+
 ## [1.2.0] - 2026-11-28
 
 The `untis` CLI now comes with the app: no Python, pipx or Chromium to
@@ -115,6 +148,7 @@ First release.
   including two-key sequences.
 - 127 settings in 20 sections, with search, import, export and reset.
 
+[1.3.0]: https://github.com/toolsRebuild/webuntis-frontend/releases/tag/v1.3.0
 [1.2.0]: https://github.com/toolsRebuild/webuntis-frontend/releases/tag/v1.2.0
 [1.1.1]: https://github.com/seesee010/webuntis-frontend/releases/tag/v1.1.1
 [1.1.0]: https://github.com/seesee010/webuntis-frontend/releases/tag/v1.1.0

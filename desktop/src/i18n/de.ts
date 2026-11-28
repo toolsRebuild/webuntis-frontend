@@ -27,10 +27,10 @@ export const de: Dictionary = {
   "Retry": "Erneut versuchen",
   "Dismiss": "Schließen",
   "This view failed to render: {error}": "Diese Ansicht konnte nicht angezeigt werden: {error}",
-  "The untis CLI is not set up. Check the data source in the settings, or switch to sample data.":
-    "Die untis-CLI ist nicht eingerichtet. Prüfe die Datenquelle in den Einstellungen oder wechsle zu Beispieldaten.",
-  "WebUntis rejected the login. Run `untis init` in a terminal to update your credentials.":
-    "WebUntis hat die Anmeldung abgelehnt. Führe `untis init` im Terminal aus, um die Zugangsdaten zu aktualisieren.",
+  "The untis CLI is not set up yet. Log in to WebUntis, or check the data source in the settings.":
+    "Die untis-CLI ist noch nicht eingerichtet. Melde dich bei WebUntis an oder prüfe die Datenquelle in den Einstellungen.",
+  "WebUntis rejected the login. Log in again to update your credentials.":
+    "WebUntis hat die Anmeldung abgelehnt. Melde dich erneut an, um die Zugangsdaten zu aktualisieren.",
   "WebUntis could not be reached. Cached data is shown where available.":
     "WebUntis ist nicht erreichbar. Wo möglich werden zwischengespeicherte Daten angezeigt.",
   "The local backend is not reachable.": "Das lokale Backend ist nicht erreichbar.",
@@ -305,8 +305,36 @@ export const de: Dictionary = {
   'Write "tomorrow" or "in 3 days" instead of the date.': "„morgen“ oder „in 3 Tagen“ statt des Datums schreiben.",
 
   // --- data source ---------------------------------------------------------
-  "Sample data is fully fictional and needs no account. The untis CLI shows your real timetable; set it up once with `untis init` in a terminal.":
-    "Beispieldaten sind frei erfunden und brauchen kein Konto. Die untis-CLI zeigt deinen echten Stundenplan; richte sie einmal mit `untis init` im Terminal ein.",
+  "Sample data is fully fictional and needs no account. Log in once to see your real timetable; untis is built into the app.":
+    "Beispieldaten sind frei erfunden und brauchen kein Konto. Melde dich einmal an, um deinen echten Stundenplan zu sehen; untis ist in die App eingebaut.",
+  "WebUntis account": "WebUntis-Konto",
+  "Log in with your school, username and password. The app sets up untis (untis init) and switches to your real timetable.":
+    "Mit Schule, Benutzername und Passwort anmelden. Die App richtet untis ein (untis init) und wechselt zu deinem echten Stundenplan.",
+  "Log in to WebUntis…": "Bei WebUntis anmelden…",
+  "Log in to WebUntis": "Bei WebUntis anmelden",
+  "account": "Konto",
+  "sign in": "einloggen",
+
+  // --- login dialog --------------------------------------------------------
+  "Log in": "Anmelden",
+  "Log in to WebUntis to see your real timetable": "Bei WebUntis anmelden, um deinen echten Stundenplan zu sehen",
+  "Name or town of your school, or a WebUntis URL": "Name oder Ort deiner Schule, oder eine WebUntis-URL",
+  "Schools": "Schulen",
+  "Username": "Benutzername",
+  "Password": "Passwort",
+  "Cancel": "Abbrechen",
+  "Change": "Ändern",
+  "Use this WebUntis address": "Diese WebUntis-Adresse verwenden",
+  "WebUntis address": "WebUntis-Adresse",
+  "Searching…": "Suche…",
+  "No school found. Try the town, or paste a WebUntis URL of your school.":
+    "Keine Schule gefunden. Versuch es mit dem Ort oder füge eine WebUntis-URL deiner Schule ein.",
+  "The app tests the login first, then saves it in untis's config folder (as untis init does). The password is not stored in the app's settings.":
+    "Die App testet zuerst die Anmeldung und speichert sie dann im Konfigurationsordner von untis (wie untis init). Das Passwort landet nicht in den Einstellungen der App.",
+  "Checking the login…": "Anmeldung wird geprüft…",
+  "Logged in": "Angemeldet",
+  "Logged in as {who}.": "Angemeldet als {who}.",
+  "WebUntis rejected the username or password.": "WebUntis hat Benutzername oder Passwort abgelehnt.",
   "Source": "Quelle",
   "Refresh every": "Aktualisieren alle",
   "Background refresh interval. 0 turns automatic refreshes off.": "Intervall der Hintergrund-Aktualisierung. 0 schaltet sie aus.",
@@ -320,12 +348,14 @@ export const de: Dictionary = {
   "Simulated latency": "Simulierte Verzögerung",
   "Delay sample answers to see loading states.": "Beispielantworten verzögern, um Ladezustände zu sehen.",
   "untis executable": "untis-Programm",
-  "Name in PATH or absolute path.": "Name im PATH oder absoluter Pfad.",
+  "Empty uses the untis built into the app. A name in PATH or a path runs that program instead, e.g. the Python version for accounts with 2FA or SSO.":
+    "Leer nutzt das in die App eingebaute untis. Ein Name im PATH oder ein Pfad startet stattdessen dieses Programm, z. B. die Python-Version für Konten mit 2FA oder SSO.",
+  "built in": "eingebaut",
   "Transport": "Transport",
   "How the CLI talks to WebUntis (--transport).": "Wie die CLI mit WebUntis spricht (--transport).",
   "Auto (HTTP, browser as fallback)": "Auto (HTTP, Browser als Rückfall)",
   "HTTP only": "Nur HTTP",
-  "Browser (Playwright)": "Browser (Playwright)",
+  "Browser (Playwright, Python version only)": "Browser (Playwright, nur Python-Version)",
   "Use CLI cache up to": "CLI-Cache nutzen bis",
   "Passed as --max-age, e.g. 5m or 1h. Empty always fetches. Manual refreshes always fetch.":
     "Wird als --max-age übergeben, z. B. 5m oder 1h. Leer lädt immer neu. Manuelles Aktualisieren lädt immer neu.",

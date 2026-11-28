@@ -30,7 +30,7 @@ func TestResolvePrefersTheBundledCLI(t *testing.T) {
 			t.Errorf("Resolve(%q) = %q, want %q", in, got, bundled)
 		}
 	}
-	if got := New(Config{}, nil).cfg.Binary; got != bundled {
+	if got := New(Config{Binary: "untis"}, nil).cfg.Binary; got != bundled {
 		t.Errorf("New uses %q, want %q", got, bundled)
 	}
 }

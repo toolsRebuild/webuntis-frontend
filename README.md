@@ -6,7 +6,7 @@
 
 **Your WebUntis timetable as a fast, modular desktop app.**
 
-Built on top of the [`untis`](https://github.com/toolsRebuild/webuntis-scraper) command line tool (shipped with the app),
+Built on top of [`untis`](https://github.com/toolsRebuild/webuntis-scraper), the WebUntis command line tool, which is built in as a library,
 with far more knobs than the WebUntis web interface.
 
 ![Made With:Agentic_Engineering](https://img.shields.io/badge/made%20with-Agentic_Engineering-red?style=plastic)
@@ -40,9 +40,10 @@ The screenshot shows the built-in sample data: the school, subjects, teachers an
 
 <br>
 
-The app never talks to WebUntis itself. Login, sessions, caching and every
-API call stay in the `untis` CLI; this app runs it, turns its JSON into a
-clean model and gives you a GUI on top: 128 settings in 20 sections, a
+Login, sessions, caching and every WebUntis call are done by `untis`, the
+tested code of the WebUntis command line tool, built into the app as a
+library; the app turns its JSON into a clean model and gives you a GUI on
+top: 129 settings in 20 sections, a
 rebindable shortcut for every command, and per-subject names, colours and
 emoji.
 
@@ -105,27 +106,24 @@ make dev           # Vite on http://localhost:1420
 
 ## 🔑 Using your real timetable
 
-1. Set up the CLI once. Every release ships the `untis` CLI next to the
-   app ([where to find it](docs/install.md#the-bundled-untis-cli)), so you
-   only run:
+Press **Log in** in the top bar (or **Settings › Data source › WebUntis
+account**), find your school by name or town (or paste any WebUntis URL of
+it), and enter your username and password. That is all: `untis` is built
+into the app, so there is nothing else to install or run. The app tests the
+login, saves it like `untis init` does (`~/.config/untis/`, the password in
+`.env` with mode `600`) and switches to your real timetable. The password
+is never stored in the app's settings.
 
-   ```bash
-   untis init
-   ```
+Accounts that need the browser login (2FA, SSO) need the Python version of
+the [`untis` CLI](https://github.com/toolsRebuild/webuntis-scraper)
+(`pipx install git+https://github.com/toolsRebuild/webuntis-scraper`); put
+its path into **Settings › Data source › untis executable**. Transport,
+cache age (`--max-age`), offline mode, `--config`/`--env` paths, extra
+arguments and the timeout are configurable there as well.
 
-   Built from source, install the CLI yourself: download it from the
-   [webuntis-scraper releases](https://github.com/toolsRebuild/webuntis-scraper/releases/latest)
-   (or `pipx install git+https://github.com/toolsRebuild/webuntis-scraper`
-   for the Python version).
-
-2. In the app, open **Settings › Data source** and switch the source to
-   **untis CLI**. The executable, transport, cache age (`--max-age`),
-   offline mode, `--config`/`--env` paths, extra arguments and the timeout
-   are all configurable there.
-
-**Status** shows the CLI version, the last refresh and any error. Errors
-from the CLI (missing setup, rejected login, WebUntis unreachable) show up
-as a banner with a hint on what to do.
+**Status** shows the untis version, the last refresh and any error. Errors
+(not logged in yet, rejected login, WebUntis unreachable) show up as a
+banner with a hint on what to do, and **Log in** where that helps.
 
 ## 🔧 How it works
 
@@ -134,15 +132,21 @@ flowchart LR
   subgraph app["Desktop app (Tauri)"]
     fe["<b>TypeScript frontend</b><br>modules: dashboard,<br>timetable, settings, …"]
     be["<b>untisd (Go)</b><br>service: cache,<br>refresh, changes"]
+    lib["<b>untis library</b><br>(webuntis-scraper)"]
     fe -- "HTTP + SSE<br>(loopback, token)" --> be
+    be -- "untis --json - --from … --to …<br>(in-process)" --> lib
   end
-  be -- "runs<br>untis --json - --from … --to …" --> cli["<b>untis CLI</b>"]
-  cli --> wu[("WebUntis")]
+  lib --> wu[("WebUntis")]
 ```
 
 - `desktop/src-tauri` is a thin Rust shell. It starts the Go backend as a
   sidecar, reads its `{"port", "token"}` handshake line and hands it to the
   frontend.
+- `untis`, the Go version of
+  [webuntis-scraper](https://github.com/toolsRebuild/webuntis-scraper), is
+  compiled into `untisd` as a library: login, sessions, the WebUntis API
+  calls and the cache. A separately installed `untis` program can be used
+  instead (Settings › Data source › untis executable).
 - `backend/` (`untisd`) serves a small HTTP API on 127.0.0.1 with a
   per-process token. It caches snapshots per date window, refreshes in the
   background, diffs consecutive snapshots into change events and streams
@@ -175,12 +179,6 @@ make test      # Go, TypeScript and Rust tests
 make lint      # go vet + tsc
 make build     # release bundle
 ```
-
-`make sidecar` (used by `make app`, `make build` and the shell tests)
-downloads the `untis` CLI version pinned in `UNTIS_CLI_VERSION` from the
-webuntis-scraper releases, checks it against their `SHA256SUMS` and puts it
-next to the `untisd` sidecar. To bundle another CLI version, change that
-file.
 
 Every change comes with tests, and CI must be green before a pull request
 is merged. Tests only use made-up data and never run the real `untis` CLI.

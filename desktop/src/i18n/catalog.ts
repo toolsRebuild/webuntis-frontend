@@ -53,8 +53,8 @@ export const dynamicStrings = [
   // lesson states (ui/lesson.ts) and theme labels
   "Cancelled", "Class removed", "Exam", "Event", "Changed", "Additional", "No teacher",
   // error banner hints (shell)
-  "The untis CLI is not set up. Check the data source in the settings, or switch to sample data.",
-  "WebUntis rejected the login. Run `untis init` in a terminal to update your credentials.",
+  "The untis CLI is not set up yet. Log in to WebUntis, or check the data source in the settings.",
+  "WebUntis rejected the login. Log in again to update your credentials.",
   "WebUntis could not be reached. Cached data is shown where available.",
   "The local backend is not reachable.",
   // stats
@@ -81,5 +81,5 @@ export const dynamicStrings = [
 export const untranslatable = new Set([
   " ms", " px", "×", "…", "s", "A", "B", "C", "MATH", "cli", "week", "--long", "Inter", "Nord", "Deutsch", "English",
   '"IBM Plex Sans"', ".lesson { font-weight: 600; }", "12/31/2026", "2026-12-31", "31.12.2026",
-  "~/.config/untis/.env", "Untis", "22:00", "06:30", "~/.config/untis/config.json", "untis CLI",
+  "~/.config/untis/.env", "Untis", "22:00", "06:30", "~/.config/untis/config.json", "untis CLI", "untis init",
 ]);

@@ -13,11 +13,9 @@ const DefaultBinary = "untis"
 // executable is os.Executable, replaceable in tests.
 var executable = os.Executable
 
-// Resolve picks the untis program to run. The releases ship untis next to
-// untisd (the Tauri sidecars, the portable folders and the web archives),
-// so a bare program name is looked up there first; that copy is the CLI
-// version the release was built and tested with. Without one, the name
-// is left to the PATH lookup. A path is used as given.
+// Resolve picks the untis program to run for a configured name: a program
+// of that name next to untisd comes first (a portable folder can carry
+// its own), then the PATH lookup. A path is used as given.
 func Resolve(binary string) string {
 	if binary == "" {
 		binary = DefaultBinary

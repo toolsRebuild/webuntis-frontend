@@ -153,7 +153,7 @@ func run() error {
 	store.Subscribe(func(settings.Document) { updater.SettingsChanged() })
 
 	restart := make(chan struct{}, 1)
-	apiCfg := api.Config{Token: *token, Version: version, Origins: api.DefaultOrigins, Updater: updater}
+	apiCfg := api.Config{Token: *token, Version: version, Origins: api.DefaultOrigins, Updater: updater, Setup: newSetup}
 	if *web && canReexec {
 		apiCfg.Restart = func() error {
 			select {
@@ -257,19 +257,27 @@ func openBrowser(url string) error {
 	return nil
 }
 
+// cliConfig is the CLI part of the backend settings.
+func cliConfig(b settings.Backend) cli.Config {
+	return cli.Config{
+		Binary:     b.CLI.Binary,
+		ConfigPath: b.CLI.ConfigPath,
+		EnvPath:    b.CLI.EnvPath,
+		Transport:  b.CLI.Transport,
+		MaxAge:     b.CLI.MaxAge,
+		Offline:    b.CLI.Offline,
+		ExtraArgs:  b.CLI.ExtraArgs,
+		Timeout:    b.CLI.Timeout(),
+	}
+}
+
+// newSetup runs untis init for the login dialog.
+func newSetup(b settings.Backend) api.Setup { return cli.NewSetup(cliConfig(b), nil) }
+
 // newProvider builds the provider selected in the settings.
 func newProvider(b settings.Backend) provider.Provider {
 	if b.Provider == "cli" {
-		return cli.New(cli.Config{
-			Binary:     b.CLI.Binary,
-			ConfigPath: b.CLI.ConfigPath,
-			EnvPath:    b.CLI.EnvPath,
-			Transport:  b.CLI.Transport,
-			MaxAge:     b.CLI.MaxAge,
-			Offline:    b.CLI.Offline,
-			ExtraArgs:  b.CLI.ExtraArgs,
-			Timeout:    b.CLI.Timeout(),
-		}, nil)
+		return cli.New(cliConfig(b), nil)
 	}
 	return sample.New(sample.WithLatency(time.Duration(b.Sample.LatencyMs) * time.Millisecond))
 }

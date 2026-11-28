@@ -33,7 +33,9 @@ const (
 
 // Config controls how the CLI is invoked.
 type Config struct {
-	// Binary is the untis executable; "untis" (looked up in PATH) if empty.
+	// Binary is an untis program to run (a name in PATH or a path, e.g. the
+	// Python version for accounts that need the browser login). Empty uses
+	// the untis code built into this program.
 	Binary string
 	// ConfigPath and EnvPath are passed as --config / --env when set.
 	ConfigPath string
@@ -57,12 +59,15 @@ type Provider struct {
 	now func() time.Time
 }
 
-// New creates a CLI provider. A nil runner uses ExecRunner.
+// New creates a CLI provider. A nil runner uses the built-in untis for an
+// empty Binary and runs the program otherwise.
 func New(cfg Config, run Runner) *Provider {
 	if run == nil {
-		run = ExecRunner{Env: []string{"NO_COLOR=1"}}
+		run = runnerFor(cfg.Binary)
 	}
-	cfg.Binary = Resolve(cfg.Binary)
+	if cfg.Binary != "" {
+		cfg.Binary = Resolve(cfg.Binary)
+	}
 	if cfg.Timeout <= 0 {
 		cfg.Timeout = 2 * time.Minute
 	}
@@ -143,7 +148,7 @@ func (p *Provider) exec(ctx context.Context, args []string) (Result, error) {
 		if errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist) {
 			return res, &provider.Error{
 				Kind: provider.KindConfig,
-				Msg:  "untis CLI not found (" + p.cfg.Binary + "); the app ships it next to untisd, or download it from https://github.com/toolsRebuild/webuntis-scraper/releases",
+				Msg:  "untis program not found (" + p.cfg.Binary + "); clear Settings › Data source › untis executable to use the built-in untis",
 				Err:  err,
 			}
 		}
