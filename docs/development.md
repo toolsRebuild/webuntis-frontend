@@ -5,7 +5,7 @@ organised, see [architecture.md](architecture.md).
 
 ## Requirements
 
-- Go 1.23+
+- Go 1.24+
 - Node 22+ with pnpm
 - Rust plus the [Tauri prerequisites](https://tauri.app/start/prerequisites/),
   for the desktop app only
@@ -22,14 +22,15 @@ make app        # desktop app (builds the backend sidecar first)
 Or run it in a browser while developing, with two terminals:
 
 ```bash
-make backend-dev   # untisd on 127.0.0.1:47800 with sample data
+make backend-dev   # untisd on 127.0.0.1:47800
 make dev           # Vite on http://localhost:1420
 ```
 
 The app starts with **sample data**: a made-up school, student, teachers
 and rooms, generated relative to the current week so that every lesson
 state, countdown and notification shows up. It is the same data as in
-the README screenshot.
+the README screenshot. `make backend-dev` uses your normal settings file,
+so once you have logged in it shows your real timetable instead.
 
 ## Make targets
 
