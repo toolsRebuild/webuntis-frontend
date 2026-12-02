@@ -90,8 +90,8 @@ holidays and `g s` settings.
   config folder (`~/.config` on Linux) with mode `600`.
 - The backend only listens on your own computer and needs a random
   token that changes on every start.
-- Apart from WebUntis, the app only contacts GitHub, once a day, to check
-  for updates. GitHub sees your IP address and the app version, nothing
+- Apart from WebUntis, the app only contacts GitHub, at start and then
+  once a day, to check for updates. GitHub sees your IP address and the app version, nothing
   else. Turn it off under **Settings › General › Check for updates**.
 
 ## 🔧 How it works
