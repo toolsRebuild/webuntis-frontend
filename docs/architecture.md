@@ -8,6 +8,18 @@ The app has three parts in one repository:
 | `desktop/src/` | TypeScript | the user interface, built from modules |
 | `desktop/src-tauri/` | Rust | the desktop window; starts `untisd` and connects the two |
 
+```mermaid
+flowchart LR
+  subgraph app["Desktop app (Tauri)"]
+    fe["<b>TypeScript frontend</b><br>modules: dashboard,<br>timetable, settings, …"]
+    be["<b>untisd (Go)</b><br>service: cache,<br>refresh, changes"]
+    lib["<b>untis library</b><br>(webuntis-scraper)"]
+    fe -- "HTTP + SSE<br>(loopback, token)" --> be
+    be -- "untis --json - --from … --to …<br>(in-process)" --> lib
+  end
+  lib --> wu[("WebUntis")]
+```
+
 ## Backend
 
 ```

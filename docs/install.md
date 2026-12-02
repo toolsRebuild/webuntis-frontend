@@ -138,6 +138,6 @@ sha256sum -c --ignore-missing SHA256SUMS      # Linux, BSD: sha256 -c / shasum -
 
 ## Building from source
 
-See the [README](../README.md#-development): `make app` for the desktop app,
+See [development.md](development.md): `make app` for the desktop app,
 `make web` for the web edition (`backend/bin/untisd`), and
 `scripts/release.sh` for every release artefact.
