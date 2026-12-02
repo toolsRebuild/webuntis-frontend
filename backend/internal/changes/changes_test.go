@@ -67,6 +67,130 @@ func TestOnlyOverlappingDaysCompare(t *testing.T) {
 	}
 }
 
+func TestSlidingWindowDoesNotAddExamsOrHomework(t *testing.T) {
+	// the window moves forward one day; the exam at the new far edge and the
+	// homework that came into view with it were in WebUntis all along
+	old := &domain.Snapshot{Meta: domain.Meta{From: "2026-10-01", To: "2026-10-31"},
+		Exams:    []domain.Exam{{ID: "1", Date: "2026-10-31", Name: "Test", Subjects: []domain.Element{{Short: "MATH"}}}},
+		Homework: []domain.Homework{{ID: "h1", Date: "2026-09-25", DueDate: "2026-10-31", Text: "Read"}},
+	}
+	cur := &domain.Snapshot{Meta: domain.Meta{From: "2026-10-02", To: "2026-11-01"},
+		Exams:    []domain.Exam{{ID: "1", Date: "2026-10-31", Name: "Test", Subjects: []domain.Element{{Short: "MATH"}}}, {ID: "2", Date: "2026-11-01", Name: "Quiz", Subjects: []domain.Element{{Short: "ENG"}}}},
+		Homework: []domain.Homework{{ID: "h1", Date: "2026-09-25", DueDate: "2026-10-31", Text: "Read"}, {ID: "h2", Date: "2026-09-28", DueDate: "2026-11-01", Text: "Write"}},
+	}
+	if cs := Diff(old, cur); len(cs) != 0 {
+		t.Errorf("sliding window reported changes: %+v", cs)
+	}
+
+	// but a real new exam inside the shared days is still reported
+	cur.Exams = append(cur.Exams, domain.Exam{ID: "3", Date: "2026-10-20", Name: "Real", Subjects: []domain.Element{{Short: "CS"}}})
+	got := kinds(Diff(old, cur))
+	if got[ExamAdded].Detail != "Real" {
+		t.Errorf("missing the new exam: %+v", Diff(old, cur))
+	}
+
+	// homework given on a shared day is new even when it is due after the
+	// window ends, which is how the CLI selects it
+	cur.Homework = append(cur.Homework, domain.Homework{ID: "h3", Date: "2026-10-20", DueDate: "2026-11-15", Text: "Revise"})
+	if got := kinds(Diff(old, cur)); got[HomeworkAdded].Detail != "Revise" {
+		t.Errorf("missing homework given inside the shared days: %+v", Diff(old, cur))
+	}
+
+	// an exam removed from a shared day while the window slides is reported
+	old.Exams = append(old.Exams, domain.Exam{ID: "4", Date: "2026-10-15", Name: "Gone", Subjects: []domain.Element{{Short: "GEO"}}})
+	if got := kinds(Diff(old, cur)); got[ExamRemoved].Detail != "Gone" {
+		t.Errorf("missing the removed exam: %+v", Diff(old, cur))
+	}
+}
+
+func TestExamMovedOntoNewDayIsAddedToo(t *testing.T) {
+	math := []domain.Element{{Short: "MATH"}}
+	for _, tc := range []struct {
+		name   string
+		oldID  string
+		newID  string
+		reason string
+	}{
+		{"same ID", "1", "1", "WebUntis kept the ID"},
+		{"new ID", "h-1020", "h-1101", "the CLI's fallback ID hashes the date"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			old := &domain.Snapshot{Meta: domain.Meta{From: "2026-10-01", To: "2026-10-31"},
+				Exams: []domain.Exam{{ID: tc.oldID, Date: "2026-10-20", Name: "T", Subjects: math}},
+			}
+			cur := &domain.Snapshot{Meta: domain.Meta{From: "2026-10-02", To: "2026-11-01"},
+				Exams: []domain.Exam{{ID: tc.newID, Date: "2026-11-01", Name: "T", Subjects: math}},
+			}
+			got := kinds(Diff(old, cur))
+			if got[ExamRemoved].Date != "2026-10-20" || got[ExamAdded].Date != "2026-11-01" {
+				t.Errorf("moved exam (%s): want removed 10-20 and added 11-01, got %+v", tc.reason, Diff(old, cur))
+			}
+		})
+	}
+}
+
+func TestRemovedExamDoesNotAddAnotherAtTheEdge(t *testing.T) {
+	// one exam gone from a shared day explains at most one exam at the edge,
+	// and only one with its ID or its subject and name
+	old := &domain.Snapshot{Meta: domain.Meta{From: "2026-10-01", To: "2026-10-31"},
+		Exams: []domain.Exam{{ID: "1", Date: "2026-10-20", Name: "T", Subjects: []domain.Element{{Short: "MATH"}}}},
+	}
+	cur := &domain.Snapshot{Meta: domain.Meta{From: "2026-10-02", To: "2026-11-01"},
+		Exams: []domain.Exam{
+			{ID: "2", Date: "2026-11-01", Name: "Quiz", Subjects: []domain.Element{{Short: "ENG"}}},
+			{ID: "3", Date: "2026-11-01", Name: "T", Subjects: []domain.Element{{Short: "MATH"}}},
+			{ID: "4", Date: "2026-11-01", Name: "T", Subjects: []domain.Element{{Short: "MATH"}}, Start: "10:00"},
+		},
+	}
+	var added []string
+	for _, c := range Diff(old, cur) {
+		if c.Kind == ExamAdded {
+			added = append(added, c.Ref)
+		}
+	}
+	if len(added) != 1 || added[0] != "3" {
+		t.Errorf("want only exam 3 added, got %v", added)
+	}
+}
+
+func TestExamMovedWithinSharedDaysIsNotMovedToTheEdge(t *testing.T) {
+	// T moved from 10-20 to 10-25. The T at the new edge was in WebUntis all
+	// along, so it must not be reported as the moved one.
+	math := []domain.Element{{Short: "MATH"}}
+	old := &domain.Snapshot{Meta: domain.Meta{From: "2026-10-01", To: "2026-10-31"},
+		Exams: []domain.Exam{{ID: "a", Date: "2026-10-20", Name: "T", Subjects: math}},
+	}
+	cur := &domain.Snapshot{Meta: domain.Meta{From: "2026-10-02", To: "2026-11-01"},
+		Exams: []domain.Exam{
+			{ID: "b", Date: "2026-10-25", Name: "T", Subjects: math},
+			{ID: "c", Date: "2026-11-01", Name: "T", Subjects: math},
+		},
+	}
+	var added []string
+	for _, c := range Diff(old, cur) {
+		if c.Kind == ExamAdded {
+			added = append(added, c.Date)
+		}
+	}
+	if len(added) != 1 || added[0] != "2026-10-25" {
+		t.Errorf("want only 10-25 added, got %v", added)
+	}
+}
+
+func TestOnlyUndatedHomeworkIsAlwaysCompared(t *testing.T) {
+	old := &domain.Snapshot{Meta: domain.Meta{From: "2026-10-01", To: "2026-10-31"},
+		Lessons: []domain.Lesson{{ID: "l1", Start: "08:00", Subjects: []domain.Element{{Short: "MATH"}}}},
+		Exams:   []domain.Exam{{ID: "1", Name: "T", Subjects: []domain.Element{{Short: "MATH"}}}},
+	}
+	cur := &domain.Snapshot{Meta: old.Meta,
+		Homework: []domain.Homework{{ID: "h1", Text: "Read"}},
+	}
+	got := Diff(old, cur)
+	if len(got) != 1 || got[0].Kind != HomeworkAdded {
+		t.Errorf("want only the undated homework, got %+v", got)
+	}
+}
+
 func TestExamsHomeworkMessages(t *testing.T) {
 	old := &domain.Snapshot{Meta: domain.Meta{From: "2026-10-01", To: "2026-10-31"},
 		Exams:    []domain.Exam{{ID: "1", Date: "2026-10-09", Name: "Test", Subjects: []domain.Element{{Short: "MATH"}}}},
