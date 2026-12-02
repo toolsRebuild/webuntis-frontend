@@ -66,9 +66,9 @@ the app shows an update button when a new version is out.
 
 ## 🔑 Using your real timetable
 
-Press **Log in** in the top bar, find your school by name or town and
-enter your username and password. That is all, there is nothing else to
-install.
+Press **Log in** in the top bar (or go to **Settings › Data source ›
+WebUntis account**), find your school by name or town and enter your
+username and password. That is all, there is nothing else to install.
 
 Accounts with two-factor login or SSO need the Python version of the
 [`untis` CLI](https://github.com/toolsRebuild/webuntis-scraper), see
@@ -76,20 +76,23 @@ Accounts with two-factor login or SSO need the Python version of the
 
 ## ⚡ Keyboard shortcuts
 
-`Ctrl/Cmd+K` opens the command palette and `?` lists every shortcut. Each
-page is `g` and a letter: `g d` dashboard, `g t` timetable, `g e` exams,
-`g h` homework, `g a` absences, `g m` messages, `g b` holidays and `g s`
-settings.
+`Ctrl/Cmd+K` opens the command palette and `?` lists every shortcut. To
+jump to a page, press `g` and a letter: `g d` dashboard, `g t` timetable,
+`g e` exams, `g h` homework, `g a` absences, `g m` messages, `g b`
+holidays and `g s` settings.
 
 ## 🔒 Privacy
 
 - Your login is saved the way `untis init` saves it (`~/.config/untis/`,
   the password in `.env` with mode `600`), never in the app's settings,
   and is only used to log in to WebUntis.
+- The app's settings are stored in `untis-gui/settings.json` in your
+  config folder (`~/.config` on Linux) with mode `600`.
 - The backend only listens on your own computer and needs a random
   token that changes on every start.
-- The only other request is a daily update check against GitHub. Turn it
-  off under **Settings › General › Check for updates**.
+- Apart from WebUntis, the app only contacts GitHub, once a day, to check
+  for updates. GitHub sees your IP address and the app version, nothing
+  else. Turn it off under **Settings › General › Check for updates**.
 
 ## 🔧 How it works
 
