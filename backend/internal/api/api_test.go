@@ -124,7 +124,7 @@ func TestStatusReportsABrokenSettingsFile(t *testing.T) {
 	if err := os.WriteFile(path, []byte("[]"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	store, err := settings.Open(path)
+	store, err := settings.OpenOrReset(path)
 	if err != nil {
 		t.Fatal(err)
 	}

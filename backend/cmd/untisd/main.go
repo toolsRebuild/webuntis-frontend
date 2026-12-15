@@ -121,15 +121,15 @@ func run() error {
 		return err
 	}
 
-	path := *settingsPath
+	path, open := *settingsPath, settings.Open
 	if path == "" {
 		p, err := settings.DefaultPath()
 		if err != nil {
 			return err
 		}
-		path = p
+		path, open = p, settings.OpenOrReset
 	}
-	store, err := settings.Open(path)
+	store, err := open(path)
 	if err != nil {
 		return err
 	}

@@ -93,6 +93,49 @@ func TestProcess(t *testing.T) {
 	}
 }
 
+// TestBrokenSettingsFile starts untisd with broken files: the app's own one
+// must not stop it, one named with -settings must stay where it is.
+func TestBrokenSettingsFile(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds a binary")
+	}
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "untisd")
+	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("build: %v\n%s", err, out)
+	}
+	for _, env := range []string{"HOME", "XDG_CONFIG_HOME", "AppData"} {
+		t.Setenv(env, dir)
+	}
+	own, err := settings.DefaultPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(dir, "config.toml")
+	if err := os.MkdirAll(filepath.Dir(own), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{own, other} {
+		if err := os.WriteFile(path, []byte("x = 1\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Without a stdin, -watch-stdin ends untisd as soon as it has started.
+	if out, err := exec.Command(bin, "-watch-stdin").CombinedOutput(); err != nil {
+		t.Errorf("own file: %v, want a normal start\n%s", err, out)
+	}
+	if kept, _ := filepath.Glob(own + ".broken-*"); len(kept) != 1 {
+		t.Errorf("kept files = %v, want one", kept)
+	}
+	if out, err := exec.Command(bin, "-watch-stdin", "-settings", other).CombinedOutput(); err == nil || !strings.Contains(string(out), other) {
+		t.Errorf("-settings: %v, want an error that names %s\n%s", err, other, out)
+	}
+	if _, err := os.Stat(other); err != nil {
+		t.Errorf("the file named with -settings is gone: %v", err)
+	}
+}
+
 func TestBrowserCommand(t *testing.T) {
 	for goos, want := range map[string]string{"windows": "rundll32", "darwin": "open", "linux": "xdg-open", "freebsd": "xdg-open", "openbsd": "xdg-open"} {
 		if name, args := browserCommand(goos, "http://x/"); name != want || args[len(args)-1] != "http://x/" {

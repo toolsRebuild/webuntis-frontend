@@ -2,6 +2,7 @@ package settings
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -34,12 +35,12 @@ func TestMissingFileStartsEmpty(t *testing.T) {
 
 func TestBrokenFileIsMovedAside(t *testing.T) {
 	for name, content := range map[string]string{
-		"array": `[]`, "string": `"x"`, "number": `1`, "empty": ``, "cut off": `{"ui": {"theme": "da`, "two documents": `{}{}`,
+		"array": `[]`, "string": `"x"`, "number": `1`, "empty": ``, "cut off": `{"ui": {"theme": "da`, "two documents": `{}{}`, "number out of range": `{"a": 1e999}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "settings.json")
 			must(t, os.WriteFile(path, []byte(content), 0o600))
-			s, err := Open(path)
+			s, err := OpenOrReset(path)
 			must(t, err)
 			b := s.Broken()
 			if b == nil || b.Message == "" {
@@ -50,12 +51,48 @@ func TestBrokenFileIsMovedAside(t *testing.T) {
 				t.Errorf("kept file = %q, %v, want %q", kept, err, content)
 			}
 
-			again, err := Open(path)
+			again, err := OpenOrReset(path)
 			must(t, err)
 			if again.Broken() != nil || again.Get()["a"] != 1.0 {
 				t.Errorf("after a write: broken = %+v, doc = %v, want the written settings", again.Broken(), again.Get())
 			}
 		})
+	}
+}
+
+func TestOpenLeavesABrokenFileAlone(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	must(t, os.WriteFile(path, []byte("x = 1\n"), 0o600))
+	var broken *BrokenError
+	if _, err := Open(path); !errors.As(err, &broken) || broken.File != path {
+		t.Errorf("err = %v, want a BrokenError for %s", err, path)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Errorf("the file is gone: %v", err)
+	}
+}
+
+func TestByteOrderMarkIsIgnored(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	must(t, os.WriteFile(path, []byte("\xef\xbb\xbf{\"a\": 1}"), 0o600))
+	s, err := Open(path)
+	must(t, err)
+	if s.Get()["a"] != 1.0 {
+		t.Errorf("doc = %v, want the settings of the file", s.Get())
+	}
+}
+
+func TestBrokenFileWithSeveralStarts(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	must(t, os.WriteFile(path, []byte("[]"), 0o600))
+	errs := make(chan error)
+	for range 8 {
+		go func() { _, err := OpenOrReset(path); errs <- err }()
+	}
+	for range 8 {
+		if err := <-errs; err != nil {
+			t.Errorf("got %v, want every start to work", err)
+		}
 	}
 }
 
@@ -178,7 +215,7 @@ func TestBrokenFileThatCannotBeMoved(t *testing.T) {
 	must(t, os.WriteFile(path, []byte("{oops"), 0o600))
 	must(t, os.Chmod(dir, 0o500))
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) }) // or TempDir cannot remove it
-	if _, err := Open(path); err == nil || !strings.Contains(err.Error(), path) {
+	if _, err := OpenOrReset(path); err == nil || !strings.Contains(err.Error(), path) {
 		t.Errorf("err = %v, want one that names %s", err, path)
 	}
 }

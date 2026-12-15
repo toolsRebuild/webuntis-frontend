@@ -36,6 +36,8 @@ export const de: Dictionary = {
   "Your settings file could not be read, so the app started with the default settings.":
     "Deine Einstellungsdatei konnte nicht gelesen werden, daher ist die App mit den Standardeinstellungen gestartet.",
   "The old file was kept as {file} ({error}).": "Die alte Datei liegt jetzt unter {file} ({error}).",
+  "To restore it, quit the app, repair the file and rename it back to settings.json.":
+    "Zum Wiederherstellen beende die App, repariere die Datei und benenne sie wieder in settings.json um.",
   "The local backend is not reachable.": "Das lokale Backend ist nicht erreichbar.",
   "Today": "Heute",
   "Tomorrow": "Morgen",
