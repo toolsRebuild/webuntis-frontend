@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -27,6 +29,49 @@ func TestMissingFileStartsEmpty(t *testing.T) {
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Errorf("Open must not create the file")
+	}
+}
+
+func TestBrokenFileIsMovedAside(t *testing.T) {
+	for name, content := range map[string]string{
+		"array": `[]`, "string": `"x"`, "number": `1`, "empty": ``, "cut off": `{"ui": {"theme": "da`, "two documents": `{}{}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "settings.json")
+			must(t, os.WriteFile(path, []byte(content), 0o600))
+			s, err := Open(path)
+			must(t, err)
+			b := s.Broken()
+			if b == nil || b.Message == "" {
+				t.Fatalf("Broken() = %+v, want the file and the reason", b)
+			}
+			must(t, s.Patch(Document{"a": 1.0}))
+			if kept, err := os.ReadFile(b.File); err != nil || string(kept) != content {
+				t.Errorf("kept file = %q, %v, want %q", kept, err, content)
+			}
+
+			again, err := Open(path)
+			must(t, err)
+			if again.Broken() != nil || again.Get()["a"] != 1.0 {
+				t.Errorf("after a write: broken = %+v, doc = %v, want the written settings", again.Broken(), again.Get())
+			}
+		})
+	}
+}
+
+func TestMoveAsideKeepsEarlierFiles(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	now := time.Date(2026, 10, 5, 7, 50, 0, 0, time.UTC)
+	for i, want := range []string{"", "-2", "-3"} {
+		must(t, os.WriteFile(path, []byte{byte('a' + i)}, 0o600))
+		got, err := moveAside(path, now)
+		must(t, err)
+		if want = path + ".broken-20261005-075000" + want; got != want {
+			t.Errorf("got %s, want %s", got, want)
+		}
+	}
+	if first, _ := os.ReadFile(path + ".broken-20261005-075000"); string(first) != "a" {
+		t.Errorf("first broken file = %q, want it untouched", first)
 	}
 }
 
@@ -124,11 +169,17 @@ func TestResetAndSubscribe(t *testing.T) {
 	}
 }
 
-func TestInvalidFile(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "settings.json")
-	must(t, os.WriteFile(path, []byte("{nope"), 0o600))
-	if _, err := Open(path); err == nil {
-		t.Error("expected an error for invalid JSON")
+func TestBrokenFileThatCannotBeMoved(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Getuid() == 0 {
+		t.Skip("needs a directory the user cannot write to")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "settings.json")
+	must(t, os.WriteFile(path, []byte("{oops"), 0o600))
+	must(t, os.Chmod(dir, 0o500))
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) }) // or TempDir cannot remove it
+	if _, err := Open(path); err == nil || !strings.Contains(err.Error(), path) {
+		t.Errorf("err = %v, want one that names %s", err, path)
 	}
 }
 

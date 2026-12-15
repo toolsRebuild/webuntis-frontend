@@ -189,6 +189,8 @@ export interface ServiceStatus {
 export interface Status {
   version: string;
   settingsPath: string;
+  /** The settings file was broken at start: where it is kept, and why. */
+  settingsError?: { file: string; message: string };
   service: ServiceStatus;
   cliVersion?: string;
   cliError?: ErrorInfo;

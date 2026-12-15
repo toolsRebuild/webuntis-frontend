@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -108,6 +109,33 @@ func TestWho(t *testing.T) {
 	}
 	if res := do(t, srv, "GET", "/api/who?code=NOPE", "", nil); res.StatusCode != http.StatusNotFound {
 		t.Errorf("who miss: %d", res.StatusCode)
+	}
+}
+
+func TestStatusReportsABrokenSettingsFile(t *testing.T) {
+	srv, _ := server(t)
+	var st map[string]any
+	do(t, srv, "GET", "/api/status", "", &st)
+	if got, ok := st["settingsError"]; ok {
+		t.Errorf("settingsError = %v without a broken file", got)
+	}
+
+	path := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.WriteFile(path, []byte("[]"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store, err := settings.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	svc := service.New(store, func(settings.Backend) provider.Provider { return sample.New() }, events.NewBus(), log)
+	srv = httptest.NewServer(New(Config{Token: token}, svc, store, log))
+	t.Cleanup(srv.Close)
+	do(t, srv, "GET", "/api/status", "", &st)
+	got, _ := st["settingsError"].(map[string]any)
+	if got["file"] != store.Broken().File || got["message"] != "not a JSON object" {
+		t.Errorf("settingsError = %v, want %+v", got, *store.Broken())
 	}
 }
 

@@ -157,6 +157,9 @@ func (s *Server) health(w http.ResponseWriter, _ *http.Request) {
 func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	st := s.svc.Status()
 	resp := map[string]any{"version": s.cfg.Version, "settingsPath": s.store.Path(), "service": st}
+	if b := s.store.Broken(); b != nil {
+		resp["settingsError"] = b
+	}
 	// Report the CLI version when the CLI is in use, so the settings page
 	// can show whether it is installed at all.
 	if v, ok := s.svc.Provider().(interface {

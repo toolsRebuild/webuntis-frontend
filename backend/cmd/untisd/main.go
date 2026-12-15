@@ -133,6 +133,9 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	if b := store.Broken(); b != nil {
+		log.Warn("the settings file is broken, starting with the defaults", "settings", path, "err", b.Message, "kept", b.File)
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

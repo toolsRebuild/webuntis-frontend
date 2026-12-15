@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 )
 
 // Version of the document layout, stored as "$version".
@@ -26,7 +27,8 @@ type Document = map[string]any
 
 // Store keeps the settings in memory and on disk.
 type Store struct {
-	path string
+	path   string
+	broken *Broken
 
 	mu   sync.RWMutex
 	doc  Document
@@ -36,6 +38,12 @@ type Store struct {
 	notifyMu sync.Mutex
 	seq      int
 	notified int
+}
+
+// Broken is a settings file that Open could not use and moved aside.
+type Broken struct {
+	File    string `json:"file"` // where the file is now
+	Message string `json:"message"`
 }
 
 // DefaultPath is $XDG_CONFIG_HOME/untis-gui/settings.json (or the
@@ -49,7 +57,9 @@ func DefaultPath() (string, error) {
 }
 
 // Open loads the settings at path. A missing file is not an error: the
-// store starts empty and creates the file on the first write.
+// store starts empty and creates the file on the first write. Neither is a
+// file that holds no settings document: it is kept under another name, see
+// Broken, because the app could not start to repair it otherwise.
 func Open(path string) (*Store, error) {
 	s := &Store{path: path, doc: Document{}}
 	data, err := os.ReadFile(path)
@@ -60,7 +70,15 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 	if err := json.Unmarshal(data, &s.doc); err != nil {
-		return nil, fmt.Errorf("settings: %s is not valid JSON: %w", path, err)
+		msg := "not valid JSON: " + err.Error()
+		if json.Valid(data) {
+			msg = "not a JSON object"
+		}
+		file, err := moveAside(path, time.Now())
+		if err != nil {
+			return nil, fmt.Errorf("settings: %s is %s; moving it aside: %w", path, msg, err)
+		}
+		return &Store{path: path, doc: Document{}, broken: &Broken{File: file, Message: msg}}, nil
 	}
 	if s.doc == nil {
 		s.doc = Document{}
@@ -69,8 +87,24 @@ func Open(path string) (*Store, error) {
 	return s, nil
 }
 
+// moveAside renames a broken settings file to a name that is still free and
+// returns that name.
+func moveAside(path string, now time.Time) (string, error) {
+	base := path + ".broken-" + now.Format("20060102-150405")
+	to := base
+	for n := 2; ; n++ {
+		if _, err := os.Lstat(to); err != nil {
+			return to, os.Rename(path, to)
+		}
+		to = fmt.Sprintf("%s-%d", base, n)
+	}
+}
+
 // Path is where the settings are stored.
 func (s *Store) Path() string { return s.path }
+
+// Broken is the file Open had to move aside, or nil.
+func (s *Store) Broken() *Broken { return s.broken }
 
 // Get returns a copy of the whole document.
 func (s *Store) Get() Document {
