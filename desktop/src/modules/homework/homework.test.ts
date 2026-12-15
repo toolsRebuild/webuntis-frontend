@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Homework } from "@/core/api/types";
 import { addDays, today } from "@/core/dates";
 import { Scope } from "@/core/reactive";
@@ -59,5 +59,21 @@ describe("homework view", () => {
     await ctx.data.loadOverview();
     const el = homework.widgets![0].render(ctx, new Scope());
     expect(el.querySelectorAll(".list-row")).toHaveLength(2);
+  });
+
+  it.each([
+    ["the section failed", snapshot({ errors: { homework: "503 Service Unavailable" } })],
+    ["sample data is shown", snapshot({ homework: [hw("s-hw-1", addDays(t, 1))] })],
+    ["the homework left the window", snapshot()],
+  ])("keeps the done mark while %s", async (_, without) => {
+    const ctx = await testContext(snap, [homework], { state: { homework: { done: ["1"] } } });
+    const el = homework.route!.render(ctx, new Scope(), new URLSearchParams());
+    vi.mocked(ctx.api.overview).mockResolvedValueOnce(without);
+    await ctx.data.loadOverview();
+    expect(el.querySelector('[data-id="1"]')).toBeNull();
+
+    await ctx.data.loadOverview();
+    expect(el.querySelector('[data-id="1"]')!.classList.contains("hw-done")).toBe(true);
+    expect(ctx.settings.get("state.homework.done")).toEqual(["1"]);
   });
 });

@@ -1,9 +1,16 @@
 import type { SettingsStore } from "./settings";
 
+/** Years of homework and messages; it only keeps a list from growing forever. */
+export const MAX_MARKS = 2000;
+
 /**
  * GUI-only marks (homework done, message read) that WebUntis does not
  * know about. They are stored in the settings document under "state.*",
  * so they survive restarts. Exported settings leave them out.
+ *
+ * A mark stays when its item is not in the current data. That says little:
+ * the section may have failed, sample data may be shown, or the item left
+ * the overview window and comes back when that gets wider.
  */
 export class IdSet {
   constructor(
@@ -19,18 +26,13 @@ export class IdSet {
     return this.ids().includes(id);
   }
 
+  /** Beyond MAX_MARKS the marks that were set first are dropped. */
   set(id: string, on: boolean): void {
     const rest = this.ids().filter((x) => x !== id);
-    this.settings.set(this.key, on ? [...rest, id] : rest);
+    this.settings.set(this.key, on ? [...rest, id].slice(-MAX_MARKS) : rest);
   }
 
   toggle(id: string): void {
     this.set(id, !this.has(id));
-  }
-
-  /** Drops ids no longer present, so the list cannot grow forever. */
-  prune(existing: string[]): void {
-    const keep = this.ids().filter((id) => existing.includes(id));
-    if (keep.length !== this.ids().length) this.settings.set(this.key, keep);
   }
 }

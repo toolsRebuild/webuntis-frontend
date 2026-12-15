@@ -51,7 +51,6 @@ function renderMessages(ctx: AppContext, scope: Scope): HTMLElement {
   const render = () => {
     const snap = ctx.data.overview.get();
     if (!snap) return replace(body, h("div", { class: "skeleton" }));
-    readSet(ctx).prune(snap.messages.map((m) => m.id));
     const list = visibleMessages(ctx, snap.messages);
     const unread = snap.messages.filter((m) => !isRead(ctx, m)).length;
     replace(
