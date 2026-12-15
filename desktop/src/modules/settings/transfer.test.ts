@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { applyImport, riskyChanges, shareable } from "./transfer";
+import { applyImport, countChanges, display, riskyChanges, shareable } from "./transfer";
 
+// Characters that are invisible or easily mistaken for others, by name.
+const RIGHT_TO_LEFT_OVERRIDE = 0x202e;
 const LONG_S = String.fromCodePoint(0x17f); // Go matches it as "s"
+
+const ACCENT = "#111111";
 
 const defaults: Record<string, unknown> = { "backend.cli.binary": "", "backend.cli.extraArgs": [], "ui.theme.customCss": "", "ui.theme.mode": "system" };
 const defaultOf = (key: string) => defaults[key];
@@ -71,5 +75,20 @@ describe("import", () => {
     expect(applyImport({}, file, [], defaultOf)).toEqual({ ui: { theme: {} } });
     expect(applyImport({}, file, ["ui.theme.customCss"], defaultOf)).toEqual(file);
     expect(riskyChanges(file, { ui: { theme: { customCss: "" } } }, defaultOf)).toEqual([]);
+  });
+});
+
+describe("summary", () => {
+  it("counts settings whose effective value differs", () => {
+    const a = { $version: 1, ui: { theme: { mode: "system", accent: ACCENT } } };
+    expect(countChanges(a, { ui: { theme: { accent: ACCENT } } }, defaultOf)).toBe(0);
+    expect(countChanges(a, { ui: { theme: { mode: "dark" } } }, defaultOf)).toBe(2);
+  });
+
+  it("shows values in full and spells out invisible characters", () => {
+    expect(display("x".repeat(5000))).toHaveLength(5000);
+    expect(display(["--a"])).toBe('["--a"]');
+    const reordered = `a${String.fromCodePoint(RIGHT_TO_LEFT_OVERRIDE)}b\n`;
+    expect(display(reordered)).toBe(`a\\u{${RIGHT_TO_LEFT_OVERRIDE.toString(16)}}b\n`);
   });
 });

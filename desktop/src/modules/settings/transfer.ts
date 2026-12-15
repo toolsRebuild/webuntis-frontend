@@ -109,3 +109,22 @@ export function applyImport(current: SettingsDocument, file: SettingsDocument, a
   for (const { key } of riskyChanges(current, file, defaultOf)) if (!accepted.includes(key)) put(out, key, getPath(current, key));
   return out;
 }
+
+/** How many settings differ between two documents, with defaults applied. */
+export function countChanges(a: SettingsDocument, b: SettingsDocument, defaultOf: DefaultOf): number {
+  const leaves = (v: unknown, path: string, out: Map<string, unknown>): Map<string, unknown> => {
+    if (isObj(v)) for (const [k, x] of Object.entries(v)) leaves(x, path ? `${path}.${k}` : k, out);
+    else out.set(path, v);
+    return out;
+  };
+  const [before, after] = [a, b].map((doc) => leaves(doc, "", new Map()));
+  const paths = new Set([...before.keys(), ...after.keys()]);
+  paths.delete("$version"); // the document's format, not a setting
+  return [...paths].filter((p) => !same(before.get(p) ?? defaultOf(p), after.get(p) ?? defaultOf(p))).length;
+}
+
+/** A value as text, with invisible and text-reordering characters spelled out. */
+export function display(value: unknown): string {
+  const text = typeof value === "string" ? value : JSON.stringify(value);
+  return text.replace(/[^\P{C}\n\t]/gu, (c) => `\\u{${c.codePointAt(0)!.toString(16)}}`);
+}
