@@ -3,9 +3,9 @@ name: ai-disclosure-checker
 # Reacts to texts that end with @ai-disclosure-checker, see
 # scripts/ai_disclosure_checker.mjs.
 #
-# GitHub blocks pull_request_target in public repositories. With pull_request
-# the token is read-only for pull requests from forks, so those only get the
-# check and no reaction.
+# GitHub blocks pull_request_target in public repositories by default. With
+# pull_request the token is read-only for pull requests from forks, so those
+# only get the check and no reaction.
 on:
   pull_request:
     types: [opened, edited, reopened, synchronize]
