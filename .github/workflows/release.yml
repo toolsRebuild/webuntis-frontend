@@ -28,6 +28,11 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: backend/go.mod
+          # release.sh holds the target list, so this key is only shared
+          # by the jobs that cross-compile all of them.
+          cache-dependency-path: |
+            backend/go.sum
+            scripts/release.sh
       - uses: pnpm/action-setup@v4
         with:
           version: 9

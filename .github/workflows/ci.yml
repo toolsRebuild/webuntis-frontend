@@ -16,6 +16,11 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: backend/go.mod
+          # release.sh holds the target list, so this key is only shared
+          # by the jobs that cross-compile all of them.
+          cache-dependency-path: |
+            backend/go.sum
+            scripts/release.sh
       - run: go vet ./...
       - run: go test -race ./...
       - name: Release scripts
