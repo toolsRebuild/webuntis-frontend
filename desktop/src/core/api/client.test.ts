@@ -81,6 +81,12 @@ describe("discoverConnection", () => {
     expect(await discoverConnection()).toEqual({ baseUrl: "http://127.0.0.1:47800", token: "dev" });
   });
 
+  it("uses the token of the link untisd -dev printed", async () => {
+    history.replaceState(null, "", "/#token=linked");
+    expect(await discoverConnection()).toEqual({ baseUrl: "http://127.0.0.1:47800", token: "linked" });
+    localStorage.clear();
+  });
+
   it("uses the serving backend in the web edition", async () => {
     const meta = document.head.appendChild(Object.assign(document.createElement("meta"), { name: "untis-token", content: "web-tok" }));
     expect(await discoverConnection()).toEqual({ baseUrl: location.origin, token: "web-tok" });

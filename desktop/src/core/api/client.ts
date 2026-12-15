@@ -11,6 +11,7 @@ import type {
   Status,
   UpdateStatus,
 } from "./types";
+import { pageToken } from "./token";
 
 /** Where and how to reach untisd. */
 export interface Connection {
@@ -34,10 +35,11 @@ export class ApiError extends Error implements ErrorInfo {
 /** Resolves the backend connection: through the Tauri shell inside the
  * desktop app, from the page itself in the web edition (`untisd -web`
  * serves it with the token in a meta tag), or the fixed `untisd -dev`
- * address while developing in a browser. */
+ * address while developing in a browser, with the token of the link it
+ * printed. */
 export async function discoverConnection(): Promise<Connection> {
   const meta = document.querySelector<HTMLMetaElement>('meta[name="untis-token"]');
-  if (meta?.content) return { baseUrl: location.origin, token: meta.content };
+  if (meta?.content) return { baseUrl: location.origin, token: pageToken() ?? meta.content };
   if ("__TAURI_INTERNALS__" in window) {
     const { invoke } = await import("@tauri-apps/api/core");
     const info = await invoke<{ port: number; token: string; version: string }>("backend_info");
@@ -46,7 +48,7 @@ export async function discoverConnection(): Promise<Connection> {
   const env = import.meta.env;
   return {
     baseUrl: (env.VITE_BACKEND_URL as string | undefined) ?? "http://127.0.0.1:47800",
-    token: (env.VITE_BACKEND_TOKEN as string | undefined) ?? "dev",
+    token: (env.VITE_BACKEND_TOKEN as string | undefined) ?? pageToken() ?? "dev",
   };
 }
 
