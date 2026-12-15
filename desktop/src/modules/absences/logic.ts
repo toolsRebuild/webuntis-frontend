@@ -1,21 +1,24 @@
 import type { Absence, Period } from "@/core/api/types";
 import { isWeekend, minutes, range } from "@/core/dates";
 
+/** The last day of an absence. Without an end date it is the first one, as in `untis`. */
+const lastDay = (a: Absence) => a.endDate || a.startDate;
+
 /** Lessons an absence covers: every period of the time grid it overlaps,
  * on every weekday of its range (like `untis --absences`). */
 export function missedLessons(a: Absence, grid: Period[]): number {
   let n = 0;
-  for (const day of range(a.startDate, a.endDate)) {
+  for (const day of range(a.startDate, lastDay(a))) {
     if (isWeekend(day)) continue;
     const from = day === a.startDate && a.startTime ? minutes(a.startTime) : 0;
-    const to = day === a.endDate && a.endTime ? minutes(a.endTime) : 24 * 60;
+    const to = day === lastDay(a) && a.endTime ? minutes(a.endTime) : 24 * 60;
     n += grid.filter((p) => minutes(p.start) < to && minutes(p.end) > from).length;
   }
   return n;
 }
 
 export function schoolDays(a: Absence): number {
-  return range(a.startDate, a.endDate).filter((d) => !isWeekend(d)).length;
+  return range(a.startDate, lastDay(a)).filter((d) => !isWeekend(d)).length;
 }
 
 export interface AbsenceTotals {

@@ -21,6 +21,12 @@ describe("absence logic", () => {
     expect(missedLessons(fri2mon, grid)).toBe(1 + 1);
   });
 
+  it("counts an absence without an end date as one day", () => {
+    const open = ab("1", "2026-10-05", "");
+    expect([schoolDays(open), missedLessons(open, grid)]).toEqual([1, 3]);
+    expect(missedLessons(ab("1", "2026-10-05", "", "08:30", "09:00"), grid)).toBe(2);
+  });
+
   it("sums totals", () => {
     expect(totals([ab("1", "2026-10-05", "2026-10-06"), ab("2", "2026-10-07", "2026-10-07", "08:00", "08:50", false)], grid)).toEqual({ count: 2, days: 3, lessons: 7, unexcused: 1 });
   });
