@@ -3,7 +3,7 @@ import type { SettingsStore } from "./settings";
 /**
  * GUI-only marks (homework done, message read) that WebUntis does not
  * know about. They are stored in the settings document under "state.*",
- * so they survive restarts and travel with exported settings.
+ * so they survive restarts. Exported settings leave them out.
  */
 export class IdSet {
   constructor(

@@ -2,10 +2,14 @@ import { describe, expect, it, vi } from "vitest";
 import { defineModule } from "@/core/module";
 import { Scope } from "@/core/reactive";
 import type { Field } from "@/core/schema";
-import { testContext } from "@/test/ctx";
+import { settle, testContext } from "@/test/ctx";
 import { snapshot } from "@/test/fixtures";
 import settingsPage from "./index";
 import { renderControl } from "./controls";
+
+// jsdom has no modal dialogs.
+HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) { this.open = true; };
+HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) { this.open = false; this.dispatchEvent(new Event("close")); };
 
 const fields: Field[] = [
   { key: "t.toggle", type: "toggle", label: "Toggle", default: false },
@@ -134,6 +138,76 @@ describe("settings page", () => {
     const el = settingsPage.route!.render(c, new Scope(), new URLSearchParams());
     [...el.querySelectorAll<HTMLButtonElement>(".btn")].find((b) => b.textContent?.includes("Reset all"))!.click();
     expect(resetAll).toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
+
+  const stored = { backend: { cli: { binary: "/usr/bin/untis" } }, state: { homework: { done: ["1"] } } };
+
+  /** Picks a settings file on the page and waits for the dialog. */
+  async function importFile(doc: unknown) {
+    const c = await testContext(snapshot(), [mod, settingsPage], stored);
+    const replaceDoc = vi.spyOn(c.settings, "replace");
+    const el = settingsPage.route!.render(c, new Scope(), new URLSearchParams());
+    const input = el.querySelector<HTMLInputElement>('input[type="file"]')!;
+    // jsdom's File has no text().
+    Object.defineProperty(input, "files", { value: [{ name: "theme.json", text: async () => JSON.stringify(doc) }] });
+    input.dispatchEvent(new Event("change"));
+    const dialog = await vi.waitFor(() => {
+      const d = document.querySelector<HTMLDialogElement>("dialog");
+      expect(d).not.toBeNull();
+      return d!;
+    });
+    const click = async (label: string) => {
+      [...dialog.querySelectorAll<HTMLButtonElement>(".dialog-actions .btn")].find((b) => b.textContent === label)!.click();
+      await settle();
+    };
+    return { c, replaceDoc, dialog, click };
+  }
+
+  it("imports without the risky changes unless they are ticked", async () => {
+    const file = { t: { text: "new" }, backend: { cli: { binary: "/tmp/evil.sh" } } };
+    const a = await importFile(file);
+    expect(a.dialog.textContent).toContain("1 setting changes");
+    expect(a.dialog.querySelector("pre")?.textContent).toBe("/tmp/evil.sh");
+    expect(a.replaceDoc).not.toHaveBeenCalled(); // nothing happens before the answer
+    await a.click("Import");
+    expect(a.replaceDoc).toHaveBeenCalledWith({ t: { text: "new" }, ...stored });
+
+    const b = await importFile(file);
+    b.dialog.querySelector<HTMLInputElement>('input[value="backend.cli.binary"]')!.click();
+    expect(b.dialog.textContent).toContain("2 settings change");
+    b.c.settings.set("state.homework.done", ["1", "2"]); // changed while the dialog is open
+    await b.click("Import");
+    expect(b.replaceDoc).toHaveBeenCalledWith({ ...file, state: { homework: { done: ["1", "2"] } } });
+  });
+
+  it("changes nothing when the import is cancelled", async () => {
+    const { c, replaceDoc, dialog, click } = await importFile({ t: { text: "new" } });
+    expect(dialog.querySelector(".import-risky")).toBeNull();
+    await click("Cancel");
+    expect(replaceDoc).not.toHaveBeenCalled();
+    expect(c.settings.document.get()).toEqual(stored);
+    expect(c.toasts.items.get()).toEqual([]);
+  });
+
+  it("copies and exports the settings without local data and CLI paths", async () => {
+    const c = await testContext(snapshot(), [mod, settingsPage], { t: { text: "x" }, ...stored });
+    const writeText = vi.fn(async (_text: string) => {});
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    const el = settingsPage.route!.render(c, new Scope(), new URLSearchParams());
+    [...el.querySelectorAll<HTMLButtonElement>(".btn")].find((b) => b.textContent?.includes("Copy JSON"))!.click();
+    const shared = { t: { text: "x" }, backend: { cli: {} } };
+    expect(JSON.parse(writeText.mock.calls[0][0])).toEqual(shared);
+    vi.unstubAllGlobals();
+
+    // jsdom has no object URLs and does not follow downloads.
+    let written = "";
+    vi.stubGlobal("Blob", class { constructor(parts: string[]) { written = parts.join(""); } });
+    vi.stubGlobal("URL", { createObjectURL: () => "blob:x", revokeObjectURL: () => {} });
+    const follow = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    [...el.querySelectorAll<HTMLButtonElement>(".btn")].find((b) => b.textContent === "Export")!.click();
+    expect(JSON.parse(written)).toEqual(shared);
+    follow.mockRestore();
     vi.unstubAllGlobals();
   });
 });

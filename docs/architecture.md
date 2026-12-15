@@ -216,6 +216,13 @@ The whole document is stored by the backend. Besides module settings it
 holds `backend.*` (read by `untisd`), `keys.*` (shortcuts) and `state.*`
 (GUI-only marks such as homework ticked off).
 
+Export and Copy JSON leave out `state.*`, the data source and this
+machine's CLI program, arguments, config and credentials files. Import
+keeps those, shows how many settings change and asks before it stores
+anything; a file's own value for one of the CLI settings or the custom
+stylesheet is only taken when the user ticks it. The rules are in
+`modules/settings/transfer.ts`.
+
 ### Translations
 
 Strings are looked up gettext style: the English text is the key
