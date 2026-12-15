@@ -61,11 +61,11 @@ const (
 	resumeLinkedEnv = "UNTISD_RESUME_LINKED"
 )
 
-// Fixed address and token of -dev mode, which the Vite dev server uses
-// when the frontend runs in a plain browser without the Tauri shell.
+// Fixed address of -dev mode, which the frontend uses when it runs in a
+// plain browser without the Tauri shell, and where `make dev` serves it.
 const (
-	devAddr  = "127.0.0.1:47800"
-	devToken = "dev"
+	devAddr = "127.0.0.1:47800"
+	devPage = "http://localhost:1420/"
 )
 
 func main() {
@@ -78,9 +78,9 @@ func main() {
 func run() error {
 	var (
 		addr         = flag.String("addr", "127.0.0.1:0", "listen address (loopback only)")
-		token        = flag.String("token", "", "API token (random if empty)")
+		token        = flag.String("token", "", "API token (random if empty); other users of this machine can see it in the process list")
 		settingsPath = flag.String("settings", "", "settings file (default: user config dir)")
-		dev          = flag.Bool("dev", false, "development mode: fixed address "+devAddr+" and token \""+devToken+"\"")
+		dev          = flag.Bool("dev", false, "development mode: fixed address "+devAddr+" for the frontend of 'make dev'")
 		watchStdin   = flag.Bool("watch-stdin", false, "exit when stdin is closed (used by the desktop shell)")
 		verbose      = flag.Bool("v", false, "debug logging")
 		showVersion  = flag.Bool("version", false, "print the version and exit")
@@ -105,7 +105,7 @@ func run() error {
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
 
 	if *dev {
-		*addr, *token = devAddr, devToken
+		*addr = devAddr
 	}
 	if a, t := os.Getenv(resumeAddrEnv), os.Getenv(resumeTokenEnv); a != "" && t != "" {
 		*addr, *token = a, t
@@ -187,6 +187,9 @@ func run() error {
 	fmt.Println(string(hello))
 	log.Info("listening", "addr", ln.Addr().String(), "settings", path, "provider", svc.Status().Provider)
 	closeLink := func() {}
+	if *dev && !*web {
+		fmt.Fprintln(os.Stderr, "untisd: with 'make dev' running, open", pageLink(devPage, *token))
+	}
 	if *web {
 		link := pageLink(fmt.Sprintf("http://127.0.0.1:%d/", ln.Addr().(*net.TCPAddr).Port), *token)
 		fmt.Fprintln(os.Stderr, "untisd: web interface at", link)

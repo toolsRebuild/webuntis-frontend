@@ -80,15 +80,15 @@ cmd/untisd ──▶ api ──▶ service ──▶ provider ──┬──▶
 
 On start `untisd` prints `{"port", "token", "version"}` as its first
 line. The Tauri shell reads it and passes it to the frontend
-(`backend_info` command). `-dev` fixes port 47800 and token `dev` for
-browser development; `-watch-stdin` stops the backend when the shell's
-pipe closes.
+(`backend_info` command). `-dev` fixes port 47800 for browser development
+and prints a link with the token; `-watch-stdin` stops the backend when
+the shell's pipe closes.
 
 Whoever has the token can change `backend.cli.binary` and thereby run any
 program as the user, and every user of the machine can connect to
 127.0.0.1. So the pages of the web edition (`internal/webui`) never
-contain the token. The browser gets it from the link `untisd -web` prints,
-`http://127.0.0.1:PORT/#token=…`, and keeps it in localStorage
+contain the token, and `-dev` has no fixed one. The browser gets it from
+the link `untisd` prints, `http://127.0.0.1:PORT/#token=…`, and keeps it in localStorage
 (`core/api/token.ts`):
 
 - The part after `#` is not sent to the server.

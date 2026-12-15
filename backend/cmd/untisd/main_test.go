@@ -170,3 +170,41 @@ func TestWebEdition(t *testing.T) {
 		t.Errorf("rebinding host accepted: %v %v", res, err)
 	}
 }
+
+// TestDevHasNoFixedToken: -dev listens on a known port, so a known token
+// would let every user of the machine in.
+func TestDevHasNoFixedToken(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds a binary")
+	}
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "untisd")
+	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("build: %v\n%s", err, out)
+	}
+	cmd := exec.Command(bin, "-dev", "-watch-stdin", "-settings", filepath.Join(dir, "settings.json"))
+	stdin, _ := cmd.StdinPipe()
+	stdout, _ := cmd.StdoutPipe()
+	stderr, _ := cmd.StderrPipe()
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	log := make(chan string, 1)
+	go func() { b, _ := io.ReadAll(stderr); log <- string(b) }()
+	var hello struct {
+		Token string `json:"token"`
+	}
+	line, _ := bufio.NewReader(stdout).ReadString('\n')
+	stdin.Close()
+	out := <-log
+	_ = cmd.Wait()
+	if strings.Contains(out, "address already in use") || strings.Contains(out, "Only one usage") {
+		t.Skip("another untisd -dev is running")
+	}
+	if err := json.Unmarshal([]byte(line), &hello); err != nil || len(hello.Token) != 48 {
+		t.Fatalf("got handshake %q, want a random token (%v)", line, err)
+	}
+	if !strings.Contains(out, devPage+"#token="+hello.Token) {
+		t.Errorf("got %s, want the link to the page", out)
+	}
+}

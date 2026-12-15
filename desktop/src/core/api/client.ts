@@ -50,7 +50,7 @@ export async function discoverConnection(): Promise<Connection> {
   }
   return {
     baseUrl: (env.VITE_BACKEND_URL as string | undefined) ?? "http://127.0.0.1:47800",
-    token: (env.VITE_BACKEND_TOKEN as string | undefined) ?? pageToken() ?? "dev",
+    token: (env.VITE_BACKEND_TOKEN as string | undefined) ?? pageToken() ?? "",
   };
 }
 
