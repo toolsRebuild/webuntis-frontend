@@ -4,6 +4,45 @@ All notable changes to this project. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions
 follow [Semantic Versioning](https://semver.org/).
 
+## [1.3.1] - 2026-12-15
+
+Security fixes. Please update, above all if you use the web edition on a
+computer that other people use too, or import settings files from others.
+
+### Security
+
+- Web edition: other users of the same computer could read the app's
+  access token from its page, and with it change the settings and run
+  programs as you. The page no longer contains the token. `untisd -web`
+  opens the browser with a private link and prints it, and the page
+  remembers the token, so reloading and more tabs keep working. A page
+  without it asks for the link.
+- `untisd -dev` uses a random token instead of the fixed `dev`.
+- **Import** of a settings file could silently make the app run any
+  program, replace its stylesheet and wipe the history and marks. It now
+  asks first and says how many settings change. The risky values are
+  shown in full, and each is only taken over if you tick it.
+- **Export** and **Copy JSON** leave out local paths, the data source, the
+  notification history and the done and read marks.
+
+### Fixed
+
+- A lesson whose subject was replaced follows the new subject: hiding or
+  filtering by the old one no longer affects it, and it has the new one's
+  colour and emoji.
+- Exams and homework that only came into view because a day has passed
+  are no longer announced as new.
+
+### Known limits
+
+- Web edition: after updating from 1.3.0, the open tab asks for the
+  private link once. Use the new tab that opens, or the address printed in
+  the terminal if you use `-no-browser` or your browser cannot open the
+  file that leads there (for example Firefox from a snap).
+- Web edition: a website that guesses the port of the running app can make
+  its tabs ask for the private link again. It gets no access. Opening the
+  printed link helps.
+
 ## [1.3.0] - 2026-11-28
 
 One program, and logging in happens in the app: download, start, press
@@ -148,6 +187,7 @@ First release.
   including two-key sequences.
 - 127 settings in 20 sections, with search, import, export and reset.
 
+[1.3.1]: https://github.com/toolsRebuild/webuntis-frontend/releases/tag/v1.3.1
 [1.3.0]: https://github.com/toolsRebuild/webuntis-frontend/releases/tag/v1.3.0
 [1.2.0]: https://github.com/toolsRebuild/webuntis-frontend/releases/tag/v1.2.0
 [1.1.1]: https://github.com/seesee010/webuntis-frontend/releases/tag/v1.1.1
