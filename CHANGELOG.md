@@ -35,6 +35,10 @@ computer that other people use too, or import settings files from others.
 
 ### Known limits
 
+- Web edition: after updating from 1.3.0, the open tab asks for the
+  private link once. Use the new tab that opens, or the address printed in
+  the terminal if you use `-no-browser` or your browser cannot open the
+  file that leads there (for example Firefox from a snap).
 - Web edition: a website that guesses the port of the running app can make
   its tabs ask for the private link again. It gets no access. Opening the
   printed link helps.
