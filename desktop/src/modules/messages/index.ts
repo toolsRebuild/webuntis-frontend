@@ -49,7 +49,7 @@ function messageRow(ctx: AppContext, m: Message): HTMLElement {
 
 function renderMessages(ctx: AppContext, scope: Scope): HTMLElement {
   const body = h("div", { class: "list-page" });
-  const render = guarded(ctx, body, "This view failed to render: {error}", () => {
+  const render = guarded(ctx, body, "page", () => {
     const snap = ctx.data.overview.get();
     if (!snap) return replace(body, h("div", { class: "skeleton" }));
     readSet(ctx).prune(snap.messages.map((m) => m.id));

@@ -40,7 +40,7 @@ function holidayRow(ctx: AppContext, hd: Holiday, all: Holiday[]): HTMLElement {
 
 function renderHolidays(ctx: AppContext, scope: Scope): HTMLElement {
   const body = h("div", { class: "list-page" });
-  const render = guarded(ctx, body, "This view failed to render: {error}", () => {
+  const render = guarded(ctx, body, "page", () => {
     const snap = ctx.data.overview.get();
     if (!snap) return replace(body, h("div", { class: "skeleton" }));
     const list = prepare(ctx, snap.holidays);

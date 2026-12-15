@@ -26,7 +26,9 @@ describe("homework logic", () => {
   it("puts overdue first and done last", () => {
     const items = [undated("undated"), hw("done", "2026-10-02", { completed: true }), hw("later", "2026-10-20"), hw("over", "2026-10-01"), hw("soon", "2026-10-06")];
     const state = (x: Homework) => stateOf(x, "2026-10-05", false);
-    expect(sortHomework(items, "due", state, () => "").map((x) => x.id)).toEqual(["over", "soon", "later", "undated", "done"]);
+    for (const sort of ["due", "given", "subject"] as const) {
+      expect(sortHomework(items, sort, state, () => "").map((x) => x.id), sort).toEqual(["over", "soon", "later", "undated", "done"]);
+    }
   });
 });
 

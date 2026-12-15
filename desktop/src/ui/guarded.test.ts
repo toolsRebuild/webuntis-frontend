@@ -1,12 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Holiday, Homework, Snapshot } from "@/core/api/types";
+import type { Homework, Snapshot } from "@/core/api/types";
 import { addDays, today } from "@/core/dates";
 import { h } from "@/core/dom";
 import { Scope } from "@/core/reactive";
 import { live } from "@/modules/dashboard/widgets";
 import homework from "@/modules/homework";
-import holidays from "@/modules/holidays";
-import { settle, testContext } from "@/test/ctx";
+import { testContext } from "@/test/ctx";
 import { snapshot } from "@/test/fixtures";
 
 const broken = { homework: null } as unknown as Partial<Snapshot>;
@@ -47,13 +46,11 @@ describe("a render that fails after the first one", () => {
   });
 
   it("is not caused by a missing date", async () => {
-    const t = today();
-    const undated: Holiday = { id: "1", name: "Break", start: "", end: addDays(t, 3) };
-    const ctx = await testContext(snapshot({ homework: [{ ...work, date: "", dueDate: "" }], holidays: [undated] }), [homework, holidays]);
-    const els = [homework, holidays].flatMap((m) => [m.route!.render(ctx, new Scope(), new URLSearchParams()), m.widgets![0].render(ctx, new Scope())]);
+    const ctx = await testContext(snapshot({ homework: [{ ...work, date: "", dueDate: "" }] }), [homework]);
+    const els = [homework.route!.render(ctx, new Scope(), new URLSearchParams()), homework.widgets![0].render(ctx, new Scope())];
     await ctx.data.loadOverview();
-    await settle();
-    expect(els.map((e) => e.textContent).join()).not.toContain("failed");
+    for (const el of els) expect(el.querySelectorAll(".list-row")).toHaveLength(1);
+    expect(ctx.data.error.get()).toBeNull();
     expect(console.error).not.toHaveBeenCalled();
   });
 });

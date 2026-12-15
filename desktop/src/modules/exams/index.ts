@@ -40,7 +40,7 @@ function examRow(ctx: AppContext, e: Exam, t: string): HTMLElement {
 function renderExams(ctx: AppContext, scope: Scope): HTMLElement {
   const body = h("div", { class: "list-page" });
   const i = ctx.i18n;
-  const render = guarded(ctx, body, "This view failed to render: {error}", () => {
+  const render = guarded(ctx, body, "page", () => {
     const snap = ctx.data.overview.get();
     if (!snap) return replace(body, h("div", { class: "skeleton" }));
     const t = today();

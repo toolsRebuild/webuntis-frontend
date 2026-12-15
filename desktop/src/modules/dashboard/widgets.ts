@@ -12,7 +12,7 @@ import { nowNext, takesPlace } from "./now";
  * widget that fails shows its error and leaves the others alone. */
 export function live(ctx: AppContext, scope: Scope, draw: (snap: Snapshot) => HTMLElement | HTMLElement[] | null, everyMs = 0): HTMLElement {
   const box = h("div", { class: "widget-content" });
-  const render = guarded(ctx, box, "Widget failed: {error}", () => {
+  const render = guarded(ctx, box, "widget", () => {
     const snap = ctx.data.overview.get();
     if (!snap) return replace(box, h("div", { class: "skeleton" }));
     replace(box, draw(snap) ?? h("div", { class: "muted small" }, ctx.i18n.t("Nothing to show.")));

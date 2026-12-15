@@ -9,13 +9,15 @@ import { h, replace } from "@/core/dom";
  * its old content or an endless skeleton. The next render that works
  * replaces the message.
  */
-export function guarded(ctx: AppContext, box: HTMLElement, text: string, render: () => void): () => void {
+export function guarded(ctx: AppContext, box: HTMLElement, what: "page" | "widget", render: () => void): () => void {
+  const isWidget = what === "widget";
   return () => {
     try {
       render();
     } catch (err) {
       console.error(err);
-      replace(box, h("div", { class: "muted small" }, ctx.i18n.t(text, { error: err instanceof Error ? err.message : String(err) })));
+      const error = err instanceof Error ? err.message : String(err);
+      replace(box, h("div", { class: "muted small" }, ctx.i18n.t(isWidget ? "Widget failed: {error}" : "This view failed to render: {error}", { error })));
     }
   };
 }

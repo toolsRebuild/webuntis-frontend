@@ -24,7 +24,8 @@ function totalsView(ctx: AppContext, t: AbsenceTotals): HTMLElement {
 
 function absenceRow(ctx: AppContext, a: Absence, grid: Period[]): HTMLElement {
   const i = ctx.i18n;
-  const span = a.startDate === a.endDate ? i.date(a.startDate, "weekdayDay") : `${i.date(a.startDate, "weekdayDay")} – ${i.date(a.endDate, "weekdayDay")}`;
+  const days = [...new Set([a.startDate, a.endDate])].map((d) => i.date(d, "weekdayDay")).filter(Boolean);
+  const span = days.join(" – ") || i.t("no date");
   const lessons = missedLessons(a, grid);
   return h(
     "div",
@@ -43,7 +44,7 @@ function absenceRow(ctx: AppContext, a: Absence, grid: Period[]): HTMLElement {
 
 function renderAbsences(ctx: AppContext, scope: Scope): HTMLElement {
   const body = h("div", { class: "list-page" });
-  const render = guarded(ctx, body, "This view failed to render: {error}", () => {
+  const render = guarded(ctx, body, "page", () => {
     const snap = ctx.data.overview.get();
     if (!snap) return replace(body, h("div", { class: "skeleton" }));
     const list = select(ctx, snap.absences);

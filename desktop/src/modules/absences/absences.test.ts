@@ -41,6 +41,16 @@ describe("absences view", () => {
     expect(el.querySelectorAll(".list-row")).toHaveLength(1);
   });
 
+  it("shows the dates it has", async () => {
+    const snap = snapshot({ absences: [ab("1", "2026-10-05", "2026-10-06"), ab("2", "2026-10-05", "2026-10-05"), ab("3", "2026-10-05", ""), ab("4", "", "")] });
+    const ctx = await testContext(snap, [absences], { ui: { language: "en" } });
+    await ctx.data.loadOverview();
+    const el = absences.route!.render(ctx, new Scope(), new URLSearchParams());
+    const day = (d: string) => ctx.i18n.date(d, "weekdayDay");
+    const shown = (id: string) => el.querySelector(`[data-id="${id}"] .list-date`)!.textContent;
+    expect(["1", "2", "3", "4"].map(shown)).toEqual([`${day("2026-10-05")} – ${day("2026-10-06")}`, day("2026-10-05"), day("2026-10-05"), "no date"]);
+  });
+
   it("is off on the dashboard by default", () => {
     expect(absences.widgets![0].enabledByDefault).toBe(false);
   });
