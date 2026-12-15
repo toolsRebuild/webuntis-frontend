@@ -55,6 +55,10 @@ var webTarget = ""
 const (
 	resumeAddrEnv  = "UNTISD_RESUME_ADDR"
 	resumeTokenEnv = "UNTISD_RESUME_TOKEN"
+	// resumeLinkedEnv says that the open tab has stored the token. Up to
+	// 1.3.0 the token was part of the page, so when such a version hands
+	// over, the tab cannot reload without a new link.
+	resumeLinkedEnv = "UNTISD_RESUME_LINKED"
 )
 
 // Fixed address and token of -dev mode, which the Vite dev server uses
@@ -104,10 +108,12 @@ func run() error {
 		*addr, *token = devAddr, devToken
 	}
 	if a, t := os.Getenv(resumeAddrEnv), os.Getenv(resumeTokenEnv); a != "" && t != "" {
-		*addr, *token, *noBrowser = a, t, true
+		*addr, *token = a, t
+		*noBrowser = *noBrowser || os.Getenv(resumeLinkedEnv) != ""
 	}
 	_ = os.Unsetenv(resumeAddrEnv)
 	_ = os.Unsetenv(resumeTokenEnv)
+	_ = os.Unsetenv(resumeLinkedEnv)
 	if *token == "" {
 		*token = randomToken()
 	}
@@ -165,7 +171,7 @@ func run() error {
 	}
 	handler := api.New(apiCfg, svc, store, log)
 	if *web {
-		handler = withUI(handler, *token)
+		handler = withUI(handler)
 	}
 	handler = api.LoopbackHostOnly(handler)
 
@@ -228,14 +234,14 @@ func run() error {
 	closeLink() // a successful reexec runs no deferred calls
 	exe := updater.Install().Exe
 	log.Info("restarting into the updated version", "exe", exe)
-	return reexec(exe, []string{resumeAddrEnv + "=" + ln.Addr().String(), resumeTokenEnv + "=" + *token})
+	return reexec(exe, []string{resumeAddrEnv + "=" + ln.Addr().String(), resumeTokenEnv + "=" + *token, resumeLinkedEnv + "=1"})
 }
 
 // withUI serves the API under /api/ and the embedded frontend elsewhere.
-func withUI(apiHandler http.Handler, token string) http.Handler {
+func withUI(apiHandler http.Handler) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("/api/", apiHandler)
-	mux.Handle("/", webui.Handler(webui.Files(), token))
+	mux.Handle("/", webui.Handler(webui.Files()))
 	return mux
 }
 

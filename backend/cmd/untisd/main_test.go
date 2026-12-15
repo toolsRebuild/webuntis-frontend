@@ -101,8 +101,8 @@ func TestBrowserCommand(t *testing.T) {
 	}
 }
 
-// TestWebEdition starts untisd -web and fetches the page and the API with
-// the token from the page, like the browser does.
+// TestWebEdition starts untisd -web, reads the link it prints and talks to
+// it like the browser does, and like another user of the machine would.
 func TestWebEdition(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds a binary")
@@ -115,6 +115,7 @@ func TestWebEdition(t *testing.T) {
 	cmd := exec.Command(bin, "-web", "-no-browser", "-watch-stdin", "-settings", filepath.Join(dir, "settings.json"))
 	stdin, _ := cmd.StdinPipe()
 	stdout, _ := cmd.StdoutPipe()
+	stderr, _ := cmd.StderrPipe()
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -130,18 +131,34 @@ func TestWebEdition(t *testing.T) {
 	}
 	base := fmt.Sprintf("http://127.0.0.1:%d", hello.Port)
 
+	link, printed := base+"/#token="+hello.Token, ""
+	for lines := bufio.NewScanner(stderr); printed == "" && lines.Scan(); {
+		if strings.Contains(lines.Text(), "web interface at") {
+			printed = lines.Text()
+		}
+	}
+	if !strings.HasSuffix(printed, " "+link) {
+		t.Errorf("got %q, want it to end in %s", printed, link)
+	}
+	go func() { _, _ = io.Copy(io.Discard, stderr) }() // ends with the process
+
 	res, err := http.Get(base + "/")
 	if err != nil || res.StatusCode != 200 {
 		t.Fatalf("page: %v %v", res, err)
 	}
 	page, _ := io.ReadAll(res.Body)
 	res.Body.Close()
-	// Without a built frontend the placeholder is served; with one the token is embedded.
-	if !strings.Contains(string(page), hello.Token) && !strings.Contains(string(page), "make web") {
-		t.Errorf("page has neither token nor placeholder: %s", page)
+	if strings.Contains(string(page), hello.Token) {
+		t.Errorf("anybody on this machine can read the token from the page: %s", page)
+	}
+	// Without the token nobody can read the data or choose a program to run.
+	patch := `{"backend":{"provider":"cli","cli":{"binary":"/bin/false"}}}`
+	req, _ := http.NewRequest("PATCH", base+"/api/settings", strings.NewReader(patch))
+	if res, err := http.DefaultClient.Do(req); err != nil || res.StatusCode != http.StatusUnauthorized {
+		t.Errorf("settings without a token: %v %v", res, err)
 	}
 
-	req, _ := http.NewRequest("GET", base+"/api/status", nil)
+	req, _ = http.NewRequest("GET", base+"/api/status", nil)
 	req.Header.Set("Authorization", "Bearer "+hello.Token)
 	if res, err := http.DefaultClient.Do(req); err != nil || res.StatusCode != 200 {
 		t.Errorf("api: %v %v", res, err)

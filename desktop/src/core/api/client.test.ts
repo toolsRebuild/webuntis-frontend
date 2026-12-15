@@ -88,8 +88,12 @@ describe("discoverConnection", () => {
   });
 
   it("uses the serving backend in the web edition", async () => {
-    const meta = document.head.appendChild(Object.assign(document.createElement("meta"), { name: "untis-token", content: "web-tok" }));
+    vi.stubEnv("PROD", true);
+    expect(await discoverConnection().catch((e) => e.kind)).toBe("unauthorized");
+    history.replaceState(null, "", "/#token=web-tok");
     expect(await discoverConnection()).toEqual({ baseUrl: location.origin, token: "web-tok" });
-    meta.remove();
+    expect(await discoverConnection()).toEqual({ baseUrl: location.origin, token: "web-tok" }); // after a reload
+    localStorage.clear();
+    vi.unstubAllEnvs();
   });
 });
