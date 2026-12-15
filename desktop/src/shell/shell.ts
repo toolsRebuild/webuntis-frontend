@@ -182,7 +182,7 @@ function settingsBanner(ctx: AppContext, scope: Scope): HTMLElement {
           null,
           h("strong", null, ctx.i18n.t("Your settings file could not be read, so the app started with the default settings.")),
           h("div", { class: "small muted" }, ctx.i18n.t("The old file was kept as {file} ({error}).", { file: broken.file, error: broken.message })),
-          h("div", { class: "small muted" }, ctx.i18n.t("To restore it, quit the app, repair the file and rename it back to settings.json.")),
+          h("div", { class: "small muted" }, ctx.i18n.t("To restore it, quit the app (web edition: stop untisd), repair the file and rename it back to settings.json.")),
         ),
         h("div", { class: "spacer" }),
         h("button", { class: "btn", onclick: () => { dismissed = true; render(); } }, ctx.i18n.t("Dismiss")),

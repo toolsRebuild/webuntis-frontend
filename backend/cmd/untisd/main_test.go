@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -119,6 +120,20 @@ func TestBrokenSettingsFile(t *testing.T) {
 		if err := os.WriteFile(path, []byte("x = 1\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
+	}
+
+	// A start that fails for another reason must not move the file: the next
+	// one would use the defaults and have nothing to report.
+	taken, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer taken.Close()
+	if out, err := exec.Command(bin, "-watch-stdin", "-addr", taken.Addr().String()).CombinedOutput(); err == nil {
+		t.Errorf("started on an address that is taken\n%s", out)
+	}
+	if _, err := os.Stat(own); err != nil {
+		t.Errorf("moved without a start: %v", err)
 	}
 
 	// Without a stdin, -watch-stdin ends untisd as soon as it has started.

@@ -121,6 +121,13 @@ func run() error {
 		return err
 	}
 
+	// Before the settings: opening them may move a broken file, which the
+	// user only hears about if the start succeeds.
+	ln, err := net.Listen("tcp", *addr)
+	if err != nil {
+		return err
+	}
+
 	path, open := *settingsPath, settings.Open
 	if path == "" {
 		p, err := settings.DefaultPath()
@@ -178,10 +185,6 @@ func run() error {
 	}
 	handler = api.LoopbackHostOnly(handler)
 
-	ln, err := net.Listen("tcp", *addr)
-	if err != nil {
-		return err
-	}
 	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
 
 	hello, _ := json.Marshal(map[string]any{
