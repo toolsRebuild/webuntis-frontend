@@ -17,6 +17,11 @@ describe("sortExams", () => {
     expect(r.past.map((e) => e.id)).toEqual(["old", "older"]);
     expect(sortExams(list, { today: "2026-10-05", showPast: false }).past).toEqual([]);
   });
+  it("keeps an exam without a date at the end of the upcoming ones", () => {
+    const r = sortExams([exam("undated", ""), ...list], { today: "2026-10-05", showPast: true });
+    expect(r.upcoming.map((e) => e.id)).toEqual(["a", "b", "undated"]);
+    expect(r.past.map((e) => e.id)).toEqual(["old", "older"]);
+  });
   it("titles exams", () => {
     expect(examTitle(exam("x", "", { type: "Quiz" }))).toBe("Quiz");
     expect(examTitle(exam("x", ""))).toBe("Exam");
@@ -41,6 +46,15 @@ describe("exams view", () => {
     expect(el.querySelector('[data-id="3"] .grade')!.textContent).toBe("2");
     ctx.settings.set("exams.showPast", false);
     expect(el.querySelector('[data-id="3"]')).toBeNull();
+  });
+
+  it("shows an exam without a date", async () => {
+    const ctx = await testContext(snapshot({ exams: [exam("1", "")] }), [exams]);
+    await ctx.data.loadOverview();
+    const row = exams.route!.render(ctx, new Scope(), new URLSearchParams()).querySelector(".list-row")!;
+    expect(row.querySelector(".list-date")!.textContent).toBe("no date");
+    expect(row.querySelector(".chip")).toBeNull();
+    expect(row.className).toBe("list-row");
   });
 
   it("provides a widget limited to the configured count", async () => {

@@ -48,7 +48,7 @@ export interface Period {
 
 export interface Exam {
   id: string;
-  date: string;
+  date: string; // "" if WebUntis has none
   start?: string;
   end?: string;
   name?: string;
@@ -68,7 +68,7 @@ export interface Attachment {
 
 export interface Homework {
   id: string;
-  date: string;
+  date: string; // "" if WebUntis has none, like dueDate
   dueDate: string;
   text: string;
   remark?: string;

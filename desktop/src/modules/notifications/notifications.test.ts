@@ -34,6 +34,12 @@ describe("describe", () => {
     expect(d.body).toContain("09:00 · R101 → AULA");
   });
 
+  it("leaves out a date that is missing or unreadable", async () => {
+    const ctx = await testContext(snapshot(), [notifications]);
+    const body = (date: string) => describeChange(ctx.i18n, { kind: "homework-added", date, subject: "ENG", detail: "Read" }).body;
+    expect([body(""), body("soon")]).toEqual(["Read", "Read"]);
+  });
+
   it("knows quiet hours across midnight", () => {
     expect(inQuietHours("23:00", "22:00", "06:30")).toBe(true);
     expect(inQuietHours("05:00", "22:00", "06:30")).toBe(true);

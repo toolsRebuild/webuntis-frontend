@@ -1,6 +1,6 @@
 import type { AppContext } from "@/core/app";
 import type { Homework } from "@/core/api/types";
-import { daysBetween, today } from "@/core/dates";
+import { daysBetween, hasDate, today } from "@/core/dates";
 import { h, replace } from "@/core/dom";
 import { icon } from "@/core/icons";
 import { IdSet } from "@/core/local-state";
@@ -35,6 +35,7 @@ function homeworkRow(ctx: AppContext, hw: Homework, st: ReturnType<typeof stateO
   });
   box.addEventListener("change", () => done.set(hw.id, box.checked));
   const due = daysBetween(t, hw.dueDate);
+  const when = st === "done" ? i.t("done") : !hasDate(hw.dueDate) ? i.t("no due date") : due < 0 ? i.t("overdue by {n} d", { n: -due }) : i.relativeDay(hw.dueDate, t);
   return h(
     "div",
     { class: ["list-row", "hw", `hw-${st}`], dataset: { id: hw.id } },
@@ -53,7 +54,7 @@ function homeworkRow(ctx: AppContext, hw: Homework, st: ReturnType<typeof stateO
       "div",
       { class: "list-date right" },
       h("strong", null, i.date(hw.dueDate, "weekdayDay")),
-      h("span", { class: ["small", st === "overdue" ? "bad" : "muted"] }, st === "done" ? i.t("done") : due < 0 ? i.t("overdue by {n} d", { n: -due }) : i.relativeDay(hw.dueDate, t)),
+      h("span", { class: ["small", st === "overdue" ? "bad" : "muted"] }, when),
     ),
   );
 }

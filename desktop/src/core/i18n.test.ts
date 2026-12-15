@@ -51,6 +51,15 @@ describe("formats", () => {
     expect(i18n({ "ui.relativeDates": false }).relativeDay("2026-10-06", "2026-10-05")).toBe(i18n().date("2026-10-06", "dayMonth"));
   });
 
+  it("does not throw on a missing or unreadable date", () => {
+    const en = i18n();
+    for (const bad of ["", "soon"]) {
+      expect(en.relativeDay(bad, "2026-10-05")).toBe("");
+      expect(i18n({ "ui.relativeDates": false }).relativeDay(bad, "2026-10-05")).toBe("");
+      expect([en.date(bad), en.date(bad, "weekdayDay"), en.shortNumeric(bad), en.weekday(bad), en.dateTime(bad)]).toEqual([bad, bad, bad, bad, bad]);
+    }
+  });
+
   it("formats long dates and weekdays per locale", () => {
     expect(i18n({}, "de-DE").weekday("2026-10-05", "long")).toBe("Montag");
     expect(i18n().date("2026-10-05", "monthYear")).toBe("October 2026");

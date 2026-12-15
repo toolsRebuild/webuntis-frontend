@@ -4,7 +4,7 @@
 // code stays readable and a missing translation falls back to English.
 // Placeholders use braces: t("in {n} days", { n: 3 }).
 
-import { daysBetween, minutes, parseISO, toISO } from "./dates";
+import { daysBetween, hasDate, minutes, parseISO, toISO } from "./dates";
 import type { SettingsStore } from "./settings";
 
 export type Lang = "en" | "de";
@@ -84,7 +84,10 @@ export class I18n {
     return end ? `${this.time(start)}–${this.time(end)}` : this.time(start);
   }
 
+  /** A missing or unreadable date is returned as it is, here and in the
+   * other date formats. */
   date(iso: string, style: DateStyle = "numeric"): string {
+    if (!hasDate(iso)) return iso;
     const d = parseISO(iso);
     const f = (o: Intl.DateTimeFormatOptions) => d.toLocaleDateString(this.locale, o);
     switch (style) {
@@ -109,21 +112,25 @@ export class I18n {
 
   /** Day and month only, e.g. "05.10." or "10/05". */
   shortNumeric(iso: string): string {
+    if (!hasDate(iso)) return iso;
     return parseISO(iso).toLocaleDateString(this.locale, { day: "2-digit", month: "2-digit" });
   }
 
   weekday(iso: string, width: "short" | "long" = "short"): string {
+    if (!hasDate(iso)) return iso;
     return parseISO(iso).toLocaleDateString(this.locale, { weekday: width });
   }
 
   dateTime(stamp: string): string {
     const d = new Date(stamp);
+    if (Number.isNaN(d.getTime())) return stamp;
     return `${this.date(toISO(d))} ${this.time(`${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`)}`;
   }
 
   /** "today", "tomorrow", "in 3 days" — or an absolute date when the
-   * user turned relative dates off. */
+   * user turned relative dates off. "" without a usable date. */
   relativeDay(iso: string, from: string): string {
+    if (!hasDate(iso) || !hasDate(from)) return "";
     if (!this.settings.get<boolean>("ui.relativeDates", true)) return this.date(iso, "dayMonth");
     const rtf = new Intl.RelativeTimeFormat(this.locale, { numeric: "auto" });
     return rtf.format(daysBetween(from, iso), "day");
