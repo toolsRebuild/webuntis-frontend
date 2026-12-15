@@ -22,7 +22,8 @@ jobs:
             backend/go.sum
             scripts/release.sh
       - run: go vet ./...
-      - run: go test -race ./...
+      # The restored build cache also holds test results; -count=1 ignores them.
+      - run: go test -count=1 -race ./...
       - name: Release scripts
         working-directory: .
         run: bash scripts/release_test.sh
