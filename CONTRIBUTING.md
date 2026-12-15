@@ -43,6 +43,9 @@ Or:
 
 This also applies to humans: if an AI helped you with the PR, add the mark yourself.
 
+> [!NOTE]
+> Old issues and PRs may keep a different disclaimer, but new issues / PRs **must use the new format**!
+
 ## Issues
 
 ### Use emoji reactions, not "me too" comments
