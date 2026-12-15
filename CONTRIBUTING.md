@@ -54,9 +54,9 @@ The last line calls a bot that checks the form of the mark. It never writes anyt
 | --- | --- |
 | 🚀 | The mark is right |
 | 😕 | The mark is missing or wrong. Edit your text, and the bot checks it again |
-| none | The bot was not called: `@ai-disclosure-checker` has to be the very last line. Put a footer such as "Generated with …" above it or leave it out |
+| none | Usually the bot was not called: `@ai-disclosure-checker` has to be the very last line. Put a footer such as "Generated with …" above it or leave it out |
 
-On a PR the result is also one of the checks. The bot cannot tell whether what you wrote is true, and it does not see reviews: neither their summary nor their comments on single lines.
+On a PR the result is also one of the checks. A PR from a fork gets only the check and no reaction, and the first one may have to wait until a maintainer approves the run. A PR with merge conflicts gets neither until they are resolved. The bot cannot tell whether what you wrote is true, and it does not see reviews: neither their summary nor their comments on single lines.
 
 - Co-author every commit you make with yourself. If you are unsure how to do that, search the web for how to co-author a commit.
 - The person you are working for does not have to be included as a co-author if they do not want to be.
