@@ -19,17 +19,17 @@ permissions:
   issues: write
   pull-requests: write
 
-# Only the newest version of a text counts.
-concurrency:
-  group: ai-disclosure-checker-${{ github.event.comment.node_id || github.event.issue.node_id || github.event.pull_request.node_id }}
-  cancel-in-progress: true
-
 jobs:
   ai-disclosure-checker:
     # The old text counts too: without its call the reaction has to go.
     if: >-
       contains(github.event.comment.body || github.event.issue.body || github.event.pull_request.body, '@ai-disclosure-checker') ||
       contains(github.event.changes.body.from, '@ai-disclosure-checker')
+    # Only the newest version of a text counts. Set here and not for the whole
+    # workflow, where a skipped run would cancel one that still has work to do.
+    concurrency:
+      group: ai-disclosure-checker-${{ github.event.comment.node_id || github.event.issue.node_id || github.event.pull_request.node_id }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
