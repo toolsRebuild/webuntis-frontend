@@ -11,6 +11,9 @@ import { getPath } from "@/core/settings";
 const MACHINE_FIELDS = ["binary", "extraArgs", "configPath", "envPath"];
 const MACHINE_KEYS = MACHINE_FIELDS.map((f) => `backend.cli.${f}`);
 
+/** Arbitrary CSS can hide or fake parts of the app. */
+const CSS_KEY = "ui.theme.customCss";
+
 /**
  * Never shared and never taken from a file: notification history,
  * done/read marks and the last page, and the data source. Switching that to
@@ -18,9 +21,17 @@ const MACHINE_KEYS = MACHINE_FIELDS.map((f) => `backend.cli.${f}`);
  */
 const LOCAL_KEYS = ["state", "backend.provider"];
 
+export interface RiskyChange {
+  key: string;
+  /** The file's value. */
+  value: unknown;
+}
+
 type Obj = Record<string, unknown>;
+type DefaultOf = (key: string) => unknown;
 
 const isObj = (v: unknown): v is Obj => !!v && typeof v === "object" && !Array.isArray(v);
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /** Folds case the way Go's encoding/json does, including the long s (U+017F) and the Kelvin sign (U+212A). */
 const fold = (key: string) => key.toUpperCase().toLowerCase();
@@ -55,10 +66,46 @@ function dropLookalikes(doc: SettingsDocument): void {
   drop(getPath(doc, "backend.cli"), MACHINE_FIELDS);
 }
 
+/** Removes null values in place. They mean "not set", but reading one back yields null. */
+function dropNulls(obj: Obj): void {
+  for (const [k, v] of Object.entries(obj)) {
+    if (v === null) delete obj[k];
+    else if (isObj(v)) dropNulls(v);
+  }
+}
+
 /** The document as Export and Copy JSON share it: without local data and machine settings. */
 export function shareable(doc: SettingsDocument): SettingsDocument {
   const out = structuredClone(doc);
   dropLookalikes(out);
   for (const key of [...LOCAL_KEYS, ...MACHINE_KEYS]) put(out, key, undefined);
+  return out;
+}
+
+/** The changes a file would make that need the user's consent. */
+export function riskyChanges(current: SettingsDocument, file: SettingsDocument, defaultOf: DefaultOf): RiskyChange[] {
+  return [...MACHINE_KEYS, CSS_KEY]
+    .map((key) => ({ key, value: getPath(file, key) }))
+    .filter(({ key, value }) => {
+      if (value === undefined || value === null) return false;
+      if (key === CSS_KEY && value === "") return false; // no stylesheet: nothing to warn about
+      return !same(value, getPath(current, key) ?? defaultOf(key));
+    });
+}
+
+/**
+ * The document to store when importing file over current. The file replaces
+ * the settings, except that
+ * - local data and the data source stay as they are;
+ * - machine settings the file does not have stay, since exports lack them;
+ * - risky changes are only taken when their key is in accepted.
+ */
+export function applyImport(current: SettingsDocument, file: SettingsDocument, accepted: string[], defaultOf: DefaultOf): SettingsDocument {
+  const out = structuredClone(file);
+  dropLookalikes(out);
+  dropNulls(out);
+  for (const key of LOCAL_KEYS) put(out, key, getPath(current, key));
+  for (const key of MACHINE_KEYS) if ((getPath(file, key) ?? null) === null) put(out, key, getPath(current, key));
+  for (const { key } of riskyChanges(current, file, defaultOf)) if (!accepted.includes(key)) put(out, key, getPath(current, key));
   return out;
 }
