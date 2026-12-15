@@ -32,6 +32,22 @@ fn parse_handshake(buf: &str) -> Option<Handshake> {
     )
 }
 
+/// Adds a piece of stderr to the reason `untisd` may give for exiting: its
+/// last line that starts with "untisd: ". Log lines look different.
+fn note_reason(reason: &mut Option<String>, stderr: &str) {
+    if let Some(line) = stderr.lines().rev().find_map(|l| l.trim().strip_prefix("untisd: ")) {
+        *reason = Some(line.to_string());
+    }
+}
+
+/// The error for a backend that stopped before its handshake.
+fn exited_early(code: Option<i32>, reason: Option<String>) -> String {
+    match reason {
+        Some(reason) => format!("untisd exited early: {reason}"),
+        None => format!("untisd exited early (code {code:?})"),
+    }
+}
+
 /// Shared state: the handshake (once known) and the running child.
 struct Backend {
     info: watch::Receiver<Option<Handshake>>,
@@ -73,6 +89,7 @@ fn spawn_backend(app: &tauri::AppHandle) -> Result<(CommandChild, watch::Receive
     tauri::async_runtime::spawn(async move {
         let mut buf = String::new();
         let mut ready = false;
+        let mut reason = None;
         while let Some(ev) = events.recv().await {
             match ev {
                 CommandEvent::Stdout(bytes) if !ready => {
@@ -82,12 +99,16 @@ fn spawn_backend(app: &tauri::AppHandle) -> Result<(CommandChild, watch::Receive
                         let _ = tx.send(Some(parsed));
                     }
                 }
-                CommandEvent::Stderr(bytes) => eprint!("{}", String::from_utf8_lossy(&bytes)),
+                CommandEvent::Stderr(bytes) => {
+                    let text = String::from_utf8_lossy(&bytes);
+                    eprint!("{text}");
+                    note_reason(&mut reason, &text);
+                }
                 CommandEvent::Error(err) => eprintln!("untisd: {err}"),
                 CommandEvent::Terminated(status) => {
                     eprintln!("untisd exited: {:?}", status.code);
                     if !ready {
-                        let _ = tx.send(Some(Err(format!("untisd exited early (code {:?})", status.code))));
+                        let _ = tx.send(Some(Err(exited_early(status.code, reason.take()))));
                     }
                     break;
                 }
@@ -146,6 +167,16 @@ mod tests {
         assert_eq!(info.port, 41234);
         assert_eq!(info.token, "abc");
         assert_eq!(info.version, "dev");
+    }
+
+    #[test]
+    fn passes_on_why_the_backend_exited() {
+        let mut reason = None;
+        note_reason(&mut reason, "time=2026-10-05T07:50:00 level=INFO msg=starting\n");
+        assert_eq!(exited_early(Some(1), reason.clone()), "untisd exited early (code Some(1))");
+        note_reason(&mut reason, "untisd: open /c/settings.json: permission denied\n");
+        note_reason(&mut reason, "\n");
+        assert_eq!(exited_early(Some(1), reason), "untisd exited early: open /c/settings.json: permission denied");
     }
 
     #[test]
