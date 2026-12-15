@@ -28,6 +28,11 @@ export function subject(event) {
   return event.comment ?? event.issue ?? event.pull_request;
 }
 
+/** Whether the event comes with a token that may react. */
+export function mayReact({ pull_request: pr }) {
+  return !pr || pr.head.repo?.id === pr.base.repo.id; // the repo of a deleted fork is null
+}
+
 /** Leaves only the wanted reaction of the bot on the subject; null removes both. */
 export async function react(graphql, id, wanted) {
   const { node } = await graphql("query($id: ID!) { node(id: $id) { ... on Reactable { reactionGroups { content viewerHasReacted } } } }", { id });
@@ -58,7 +63,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const { node_id: id, body } = subject(event);
   const result = check(body);
   console.log(`result: ${result ?? "not called"}`); // first, so that it is in the log when GitHub fails
-  await react(graphql, id, result);
+  if (mayReact(event)) await react(graphql, id, result);
   // A pull request also shows the result as a check.
   if (result === WRONG && event.pull_request) {
     console.log("::error title=ai-disclosure-checker::The AI mark at the very top is missing or wrong, see CONTRIBUTING.md");

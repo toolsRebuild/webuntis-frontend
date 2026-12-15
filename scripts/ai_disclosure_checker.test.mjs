@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { check, react, subject } from "./ai_disclosure_checker.mjs";
+import { check, mayReact, react, subject } from "./ai_disclosure_checker.mjs";
 
 const MARK = "> AI involved.\n> Harness: Claude Code, Model: Claude Opus 5.5\n> Thinking: High";
 const CALL = "@ai-disclosure-checker";
@@ -61,6 +61,16 @@ test("checks the comment, not the issue it belongs to", () => {
   assert.equal(subject({ pull_request: { body: "p" } }).body, "p");
 });
 
+/** The payload of a pull request from the repository with the id head. */
+const pr = (body, head = 1) => ({ pull_request: { id: 1, node_id: "p", body, head: { repo: head && { id: head } }, base: { repo: { id: 1 } } } });
+
+test("does not react to pull requests from forks, where the token is read-only", () => {
+  assert.equal(mayReact(pr("")), true);
+  assert.equal(mayReact(pr("", 2)), false);
+  assert.equal(mayReact(pr("", null)), false); // the fork was deleted
+  assert.equal(mayReact({ issue: {}, comment: {} }), true);
+});
+
 /** A stand-in for GitHub that keeps the bot's reactions. */
 function fakeGitHub(...reactions) {
   const own = new Set(reactions);
@@ -110,16 +120,22 @@ test("runs as the workflow does: only a wrong pull request fails", async (t) => 
     return new Promise((resolve) => execFile(process.execPath, [script], { env }, (err, stdout, stderr) => resolve({ code: err?.code ?? 0, stdout, stderr })));
   };
   const codeOf = async (event) => (await run(event)).code;
-  const right = { pull_request: { id: 1, node_id: "p", body: called(MARK) } };
+  const right = pr(called(MARK));
   assert.equal(await codeOf(right), 0);
   assert.deepEqual([...own], ["ROCKET"]);
-  const wrong = await run({ pull_request: { id: 1, node_id: "p", body: called("no mark") } });
+  const wrong = await run(pr(called("no mark")));
   assert.equal(wrong.code, 1);
   assert.match(wrong.stdout, /^::error .*CONTRIBUTING\.md/m);
   assert.deepEqual([...own], ["CONFUSED"]);
   assert.deepEqual([...ids], ["p"]);
   assert.equal(await codeOf({ issue: { id: 2, node_id: "i", body: MARK }, comment: { id: 3, node_id: "c", body: called("no mark") } }), 0);
   assert.deepEqual([...ids], ["p", "c"]);
+
+  // A fork gets the check, but GitHub is not asked for a reaction.
+  ids.clear();
+  assert.equal(await codeOf(pr(called(MARK), 2)), 0);
+  assert.equal(await codeOf(pr(called("no mark"), 2)), 1);
+  assert.equal(ids.size, 0);
 
   // A failure of GitHub is not hidden, and the log still says what the mark was.
   for (const [failure, message] of [
