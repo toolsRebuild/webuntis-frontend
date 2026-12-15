@@ -1,7 +1,7 @@
 // Tests for scripts/ai_disclosure_checker.mjs. Nothing here contacts GitHub.
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -42,6 +42,13 @@ test("rejects a wrong or missing mark", () => {
 
 test("ignores texts that do not call it on the last line", () => {
   for (const text of [null, undefined, "", MARK, `${CALL} is a bot.`, `${CALL}\n\nand more`, `${MARK}\n\n> ${CALL}`, `${MARK}\n\n\`${CALL}\``]) assert.equal(check(text), null, String(text));
+});
+
+test("CONTRIBUTING.md shows the mark that is accepted", () => {
+  const doc = readFileSync(new URL("../CONTRIBUTING.md", import.meta.url), "utf8");
+  const [template, ...examples] = [...doc.matchAll(/```\n(> AI involved\.[^`]*)```/g)].map((m) => m[1]);
+  assert.equal(check(called(template)), "CONFUSED"); // still to be filled in
+  assert.deepEqual(examples.map(check), ["ROCKET", "ROCKET"]);
 });
 
 test("checks the comment, not the issue it belongs to", () => {
