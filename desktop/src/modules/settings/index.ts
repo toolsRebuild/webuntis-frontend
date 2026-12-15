@@ -5,6 +5,7 @@ import { defineModule } from "@/core/module";
 import type { Scope } from "@/core/reactive";
 import { collectSections, matches, type Field, type SettingsSection } from "@/core/schema";
 import { renderControl } from "./controls";
+import { confirmImport } from "./import";
 import { shareable } from "./transfer";
 import "./settings.css";
 
@@ -126,8 +127,11 @@ function toolbar(ctx: AppContext): HTMLElement[] {
     try {
       const doc = JSON.parse(await file.text());
       if (!doc || typeof doc !== "object" || Array.isArray(doc)) throw new Error(t("not a settings object"));
-      await ctx.settings.replace(doc);
-      ctx.toasts.show("success", t("Settings imported"), file.name);
+      const result = await confirmImport(ctx, file.name, doc);
+      if (result) {
+        await ctx.settings.replace(result);
+        ctx.toasts.show("success", t("Settings imported"), file.name);
+      }
     } catch (err) {
       ctx.toasts.show("error", t("Import failed"), (err as Error).message);
     }
