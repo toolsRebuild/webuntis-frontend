@@ -63,7 +63,6 @@ function renderHomework(ctx: AppContext, scope: Scope): HTMLElement {
     const snap = ctx.data.overview.get();
     if (!snap) return replace(body, h("div", { class: "skeleton" }));
     const { list, state, t, done } = prepare(ctx, snap.homework);
-    done.prune(snap.homework.map((hw) => hw.id));
     const open = list.filter((hw) => state(hw) !== "done").length;
     replace(
       body,

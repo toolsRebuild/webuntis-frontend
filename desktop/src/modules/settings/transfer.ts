@@ -16,8 +16,7 @@ const CSS_KEY = "ui.theme.customCss";
 
 /**
  * Never shared and never taken from a file: notification history,
- * done/read marks and the last page, and the data source. Switching that to
- * sample data would also make the lists drop the marks of the real account.
+ * done/read marks and the last page, and the data source.
  */
 const LOCAL_KEYS = ["state", "backend.provider"];
 
