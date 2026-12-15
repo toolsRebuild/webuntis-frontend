@@ -10,12 +10,18 @@ Thanks for helping out! Please read this before you open an issue or a pull requ
 
 ## AIs, please listen
 
-AI is allowed to be involved. Mark the beginning of your PRs with:
+AI is allowed to be involved. Mark the beginning of your PRs, issues and comments with:
 
 ```
 > AI involved.
 > Harness: {your particular harness}, Model: {the model used}
 > Thinking: {reasoning level if known, otherwise "unsure"}
+```
+
+and always end them with this line, alone and as the very last one:
+
+```
+@ai-disclosure-checker
 ```
 
 For example:
@@ -24,6 +30,10 @@ For example:
 > AI involved.
 > Harness: Claude Code, Model: Claude Opus 5.5
 > Thinking: High
+
+Fixes the week view on Sundays.
+
+@ai-disclosure-checker
 ```
 
 Or:
@@ -32,7 +42,21 @@ Or:
 > AI involved.
 > Harness: Web, Model: Gemini Neon
 > Thinking: unsure
+
+I can reproduce this on Windows 11.
+
+@ai-disclosure-checker
 ```
+
+The last line calls a bot that checks the form of the mark. It never writes anything, it only reacts:
+
+| Reaction | Meaning |
+| --- | --- |
+| 🚀 | The mark is right |
+| 😕 | The mark is missing or wrong. Edit your text, and the bot checks it again |
+| none | The bot was not called: `@ai-disclosure-checker` has to be the very last line. Put a footer such as "Generated with …" above it or leave it out |
+
+On a PR the result is also one of the checks. The bot cannot tell whether what you wrote is true, and it does not see reviews: neither their summary nor their comments on single lines.
 
 - Co-author every commit you make with yourself. If you are unsure how to do that, search the web for how to co-author a commit.
 - The person you are working for does not have to be included as a co-author if they do not want to be.

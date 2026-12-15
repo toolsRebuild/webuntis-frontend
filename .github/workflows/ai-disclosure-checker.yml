@@ -1,0 +1,42 @@
+name: ai-disclosure-checker
+
+# Reacts to texts that end with @ai-disclosure-checker, see
+# scripts/ai_disclosure_checker.mjs.
+#
+# pull_request_target, because the token of pull_request may not react to
+# pull requests from forks. That is safe only while this workflow never
+# checks out or runs code of the pull request.
+on:
+  pull_request_target:
+    types: [opened, edited, reopened, synchronize]
+  issues:
+    types: [opened, edited]
+  issue_comment:
+    types: [created, edited]
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
+jobs:
+  ai-disclosure-checker:
+    # The old text counts too: without its call the reaction has to go.
+    if: >-
+      contains(github.event.comment.body || github.event.issue.body || github.event.pull_request.body, '@ai-disclosure-checker') ||
+      contains(github.event.changes.body.from, '@ai-disclosure-checker')
+    # Only the newest version of a text counts. Set here and not for the whole
+    # workflow, where a skipped run would cancel one that still has work to do.
+    concurrency:
+      group: ai-disclosure-checker-${{ github.event.comment.node_id || github.event.issue.node_id || github.event.pull_request.node_id }}
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - run: node scripts/ai_disclosure_checker.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}

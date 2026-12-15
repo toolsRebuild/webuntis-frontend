@@ -87,3 +87,5 @@ jobs:
           go-version-file: backend/go.mod
       - name: actionlint
         run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7 -no-color
+      - name: ai-disclosure-checker
+        run: node --test scripts/ai_disclosure_checker.test.mjs
