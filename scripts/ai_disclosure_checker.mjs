@@ -46,8 +46,10 @@ async function graphql(query, variables) {
     body: JSON.stringify({ query, variables }),
     signal: AbortSignal.timeout(30_000),
   });
-  const { data, errors } = await res.json();
-  if (!res.ok || errors) throw new Error(`GitHub answered ${res.status}: ${JSON.stringify(errors)}`);
+  const text = await res.text(); // an outage answers with HTML
+  if (!res.ok) throw new Error(`GitHub answered ${res.status}: ${text.slice(0, 500)}`);
+  const { data, errors } = JSON.parse(text);
+  if (errors) throw new Error(`GitHub refused: ${JSON.stringify(errors)}`);
   return data;
 }
 
@@ -55,8 +57,8 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"));
   const { node_id: id, body } = subject(event);
   const result = check(body);
+  console.log(`result: ${result ?? "not called"}`); // first, so that it is in the log when GitHub fails
   await react(graphql, id, result);
-  console.log(`result: ${result ?? "not called"}`);
   // A pull request also shows the result as a check.
   if (result === WRONG && event.pull_request) {
     console.log("::error title=ai-disclosure-checker::The AI mark at the very top is missing or wrong, see CONTRIBUTING.md");

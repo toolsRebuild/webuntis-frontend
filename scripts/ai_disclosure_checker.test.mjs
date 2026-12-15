@@ -19,6 +19,10 @@ test("accepts the mark", () => {
     `${MARK}\n${CALL}`,
     called(MARK).replaceAll("\n", "\r\n"), // what the GitHub website sends
     `${called(MARK)}\n\n`,
+    `${called(MARK)}  `,
+    called(MARK).replace(CALL, ` ${CALL}`),
+    called(MARK).replace(CALL, "@AI-Disclosure-Checker"),
+    called(MARK.replace("involved.", "involved.  ")),
     called("> AI involved.\n> Harness: Web, Model: Gemini Neon\n> Thinking: unsure"),
     called(MARK.replace("Opus 5.5", "Opus 5.5 and Claude Opus 4.8")),
   ]) assert.equal(check(text), "ROCKET", text);
@@ -41,7 +45,7 @@ test("rejects a wrong or missing mark", () => {
 });
 
 test("ignores texts that do not call it on the last line", () => {
-  for (const text of [null, undefined, "", MARK, `${CALL} is a bot.`, `${CALL}\n\nand more`, `${MARK}\n\n> ${CALL}`, `${MARK}\n\n\`${CALL}\``]) assert.equal(check(text), null, String(text));
+  for (const text of [null, undefined, "", MARK, `${CALL} is a bot.`, `${CALL}\n\nand more`, `${CALL}.`, `${MARK}\n\n> ${CALL}`, `${MARK}\n\n\`${CALL}\``]) assert.equal(check(text), null, String(text));
 });
 
 test("CONTRIBUTING.md shows the mark that is accepted", () => {
@@ -84,12 +88,16 @@ test("replaces its reaction after an edit", async () => {
 
 test("runs as the workflow does: only a wrong pull request fails", async (t) => {
   const { own, graphql } = fakeGitHub();
+  const ids = new Set();
+  let answer; // replaces the normal answer
   const server = createServer(async (req, res) => {
     let body = "";
     for await (const chunk of req) body += chunk;
     const { query, variables } = JSON.parse(body);
     assert.equal(req.headers.authorization, "Bearer t");
-    res.end(JSON.stringify({ data: await graphql(query, variables) }));
+    ids.add(variables.id);
+    res.statusCode = answer?.status ?? 200;
+    res.end(answer?.body ?? JSON.stringify({ data: await graphql(query, variables) }));
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const dir = mkdtempSync(join(tmpdir(), "checker-"));
@@ -99,11 +107,29 @@ test("runs as the workflow does: only a wrong pull request fails", async (t) => 
     writeFileSync(join(dir, "event.json"), JSON.stringify(event));
     const env = { ...process.env, GITHUB_TOKEN: "t", GITHUB_EVENT_PATH: join(dir, "event.json"), GITHUB_GRAPHQL_URL: `http://127.0.0.1:${server.address().port}` };
     const script = fileURLToPath(new URL("ai_disclosure_checker.mjs", import.meta.url));
-    return new Promise((resolve) => execFile(process.execPath, [script], { env }, (err) => resolve(err?.code ?? 0)));
+    return new Promise((resolve) => execFile(process.execPath, [script], { env }, (err, stdout, stderr) => resolve({ code: err?.code ?? 0, stdout, stderr })));
   };
-  assert.equal(await run({ pull_request: { node_id: "p", body: called(MARK) } }), 0);
+  const codeOf = async (event) => (await run(event)).code;
+  const right = { pull_request: { id: 1, node_id: "p", body: called(MARK) } };
+  assert.equal(await codeOf(right), 0);
   assert.deepEqual([...own], ["ROCKET"]);
-  assert.equal(await run({ pull_request: { node_id: "p", body: called("no mark") } }), 1);
+  const wrong = await run({ pull_request: { id: 1, node_id: "p", body: called("no mark") } });
+  assert.equal(wrong.code, 1);
+  assert.match(wrong.stdout, /^::error .*CONTRIBUTING\.md/m);
   assert.deepEqual([...own], ["CONFUSED"]);
-  assert.equal(await run({ issue: { node_id: "i", body: MARK }, comment: { node_id: "c", body: called("no mark") } }), 0);
+  assert.deepEqual([...ids], ["p"]);
+  assert.equal(await codeOf({ issue: { id: 2, node_id: "i", body: MARK }, comment: { id: 3, node_id: "c", body: called("no mark") } }), 0);
+  assert.deepEqual([...ids], ["p", "c"]);
+
+  // A failure of GitHub is not hidden, and the log still says what the mark was.
+  for (const [failure, message] of [
+    [{ status: 502, body: "<html>Bad gateway</html>" }, /GitHub answered 502/],
+    [{ status: 200, body: JSON.stringify({ data: null, errors: [{ type: "FORBIDDEN" }] }) }, /GitHub refused.*FORBIDDEN/],
+  ]) {
+    answer = failure;
+    const { code, stdout, stderr } = await run(right);
+    assert.equal(code, 1);
+    assert.match(stdout, /result: ROCKET/);
+    assert.match(stderr, message);
+  }
 });
