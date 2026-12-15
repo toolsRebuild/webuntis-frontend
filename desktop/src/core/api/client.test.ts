@@ -78,12 +78,22 @@ describe("ApiClient", () => {
 
 describe("discoverConnection", () => {
   it("uses the dev backend outside of Tauri", async () => {
-    expect(await discoverConnection()).toEqual({ baseUrl: "http://127.0.0.1:47800", token: "dev" });
+    expect(await discoverConnection()).toEqual({ baseUrl: "http://127.0.0.1:47800", token: "" }); // refused: no guessable token
+  });
+
+  it("uses the token of the link untisd -dev printed", async () => {
+    history.replaceState(null, "", "/#token=linked");
+    expect(await discoverConnection()).toEqual({ baseUrl: "http://127.0.0.1:47800", token: "linked" });
+    localStorage.clear();
   });
 
   it("uses the serving backend in the web edition", async () => {
-    const meta = document.head.appendChild(Object.assign(document.createElement("meta"), { name: "untis-token", content: "web-tok" }));
+    vi.stubEnv("PROD", true);
+    expect(await discoverConnection().catch((e) => e.kind)).toBe("unauthorized");
+    history.replaceState(null, "", "/#token=web-tok");
     expect(await discoverConnection()).toEqual({ baseUrl: location.origin, token: "web-tok" });
-    meta.remove();
+    expect(await discoverConnection()).toEqual({ baseUrl: location.origin, token: "web-tok" }); // after a reload
+    localStorage.clear();
+    vi.unstubAllEnvs();
   });
 });

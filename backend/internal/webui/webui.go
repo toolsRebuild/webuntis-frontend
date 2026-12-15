@@ -8,9 +8,7 @@
 package webui
 
 import (
-	"bytes"
 	"embed"
-	"html"
 	"io/fs"
 	"net/http"
 	"path"
@@ -41,10 +39,10 @@ const placeholder = `<!doctype html><html><head><meta charset="utf-8"><title>Unt
 <p>Build it with <code>make web</code>, which embeds the frontend into <code>untisd</code>.</p>
 </body></html>`
 
-// Handler serves the frontend. The API token is placed into index.html
-// as <meta name="untis-token">; the page is same-origin with the API,
-// and other origins cannot read it (no CORS headers, Host check).
-func Handler(files fs.FS, token string) http.Handler {
+// Handler serves the frontend. Anybody on this machine can request these
+// pages, so they must not contain the API token or other private data: the
+// browser gets the token from the link untisd opens.
+func Handler(files fs.FS) http.Handler {
 	fileServer := http.FileServer(http.FS(files))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -53,7 +51,7 @@ func Handler(files fs.FS, token string) http.Handler {
 		}
 		name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
 		if name == "" || name == "index.html" {
-			serveIndex(w, files, token)
+			serveIndex(w, files)
 			return
 		}
 		if _, err := fs.Stat(files, name); err != nil {
@@ -69,7 +67,7 @@ func Handler(files fs.FS, token string) http.Handler {
 	})
 }
 
-func serveIndex(w http.ResponseWriter, files fs.FS, token string) {
+func serveIndex(w http.ResponseWriter, files fs.FS) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
@@ -78,12 +76,6 @@ func serveIndex(w http.ResponseWriter, files fs.FS, token string) {
 	if err != nil {
 		_, _ = w.Write([]byte(placeholder))
 		return
-	}
-	meta := []byte(`<meta name="untis-token" content="` + html.EscapeString(token) + `">`)
-	if i := bytes.Index(page, []byte("</head>")); i >= 0 {
-		page = append(page[:i:i], append(meta, page[i:]...)...)
-	} else {
-		page = append(meta, page...)
 	}
 	_, _ = w.Write(page)
 }

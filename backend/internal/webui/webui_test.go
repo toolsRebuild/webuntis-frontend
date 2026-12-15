@@ -26,13 +26,12 @@ func body(res *http.Response) string {
 	return string(b)
 }
 
-func TestIndexGetsTheToken(t *testing.T) {
-	h := Handler(site, `tok"<x>`)
+func TestIndex(t *testing.T) {
+	h := Handler(site)
 	for _, p := range []string{"/", "/index.html"} {
 		res := get(t, h, "GET", p)
-		b := body(res)
-		if !strings.Contains(b, `<meta name="untis-token" content="tok&#34;&lt;x&gt;"></head>`) {
-			t.Errorf("%s: token not injected (escaped) before </head>: %s", p, b)
+		if b := body(res); b != string(site["index.html"].Data) {
+			t.Errorf("%s: got %s, want the embedded page unchanged", p, b)
 		}
 		if res.Header.Get("Cache-Control") != "no-store" || res.Header.Get("X-Frame-Options") != "DENY" {
 			t.Errorf("%s: headers %v", p, res.Header)
@@ -41,7 +40,7 @@ func TestIndexGetsTheToken(t *testing.T) {
 }
 
 func TestAssetsAndMisses(t *testing.T) {
-	h := Handler(site, "t")
+	h := Handler(site)
 	res := get(t, h, "GET", "/assets/app-1a2.js")
 	if res.StatusCode != 200 || body(res) != "console.log(1)" || !strings.Contains(res.Header.Get("Cache-Control"), "immutable") {
 		t.Errorf("asset: %d %v", res.StatusCode, res.Header)
@@ -62,7 +61,7 @@ func TestPlaceholderWithoutFrontend(t *testing.T) {
 	if Available(empty) {
 		t.Error("empty fs reported as available")
 	}
-	if b := body(get(t, Handler(empty, "t"), "GET", "/")); !strings.Contains(b, "make web") {
+	if b := body(get(t, Handler(empty), "GET", "/")); !strings.Contains(b, "make web") {
 		t.Errorf("placeholder: %s", b)
 	}
 	if !Available(site) {

@@ -86,6 +86,17 @@ macOS). On a machine without a desktop, add `-no-browser` and open the
 printed address in a browser on the same machine — the server only
 accepts connections from the local machine.
 
+The address ends in `#token=…`, a key that changes on every start. Use the
+whole address and do not share it: whoever has it can read your timetable
+and change the settings, which includes the program the app runs. The
+browser remembers the key, so reloading and opening more tabs works.
+
+If the browser says that it cannot open a file, copy the address from the
+terminal instead. Some sandboxed browsers, such as Firefox from a snap, are
+not allowed to read the temporary file that leads to the address. `untisd`
+uses that file because other users of the machine can see the command line
+the browser is started with.
+
 ## untis is built in
 
 Since 1.3.0 the backend (`untisd`) contains `untis` as a library (the Go

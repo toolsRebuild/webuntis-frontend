@@ -55,13 +55,17 @@ var webTarget = ""
 const (
 	resumeAddrEnv  = "UNTISD_RESUME_ADDR"
 	resumeTokenEnv = "UNTISD_RESUME_TOKEN"
+	// resumeLinkedEnv says that the open tab has stored the token. Up to
+	// 1.3.0 the token was part of the page, so when such a version hands
+	// over, the tab cannot reload without a new link.
+	resumeLinkedEnv = "UNTISD_RESUME_LINKED"
 )
 
-// Fixed address and token of -dev mode, which the Vite dev server uses
-// when the frontend runs in a plain browser without the Tauri shell.
+// Fixed address of -dev mode, which the frontend uses when it runs in a
+// plain browser without the Tauri shell, and where `make dev` serves it.
 const (
-	devAddr  = "127.0.0.1:47800"
-	devToken = "dev"
+	devAddr = "127.0.0.1:47800"
+	devPage = "http://localhost:1420/"
 )
 
 func main() {
@@ -74,9 +78,9 @@ func main() {
 func run() error {
 	var (
 		addr         = flag.String("addr", "127.0.0.1:0", "listen address (loopback only)")
-		token        = flag.String("token", "", "API token (random if empty)")
+		token        = flag.String("token", "", "API token (random if empty); other users of this machine can see it in the process list")
 		settingsPath = flag.String("settings", "", "settings file (default: user config dir)")
-		dev          = flag.Bool("dev", false, "development mode: fixed address "+devAddr+" and token \""+devToken+"\"")
+		dev          = flag.Bool("dev", false, "development mode: fixed address "+devAddr+" for the frontend of 'make dev'")
 		watchStdin   = flag.Bool("watch-stdin", false, "exit when stdin is closed (used by the desktop shell)")
 		verbose      = flag.Bool("v", false, "debug logging")
 		showVersion  = flag.Bool("version", false, "print the version and exit")
@@ -101,13 +105,15 @@ func run() error {
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
 
 	if *dev {
-		*addr, *token = devAddr, devToken
+		*addr = devAddr
 	}
 	if a, t := os.Getenv(resumeAddrEnv), os.Getenv(resumeTokenEnv); a != "" && t != "" {
-		*addr, *token, *noBrowser = a, t, true
+		*addr, *token = a, t
+		*noBrowser = *noBrowser || os.Getenv(resumeLinkedEnv) != ""
 	}
 	_ = os.Unsetenv(resumeAddrEnv)
 	_ = os.Unsetenv(resumeTokenEnv)
+	_ = os.Unsetenv(resumeLinkedEnv)
 	if *token == "" {
 		*token = randomToken()
 	}
@@ -165,7 +171,7 @@ func run() error {
 	}
 	handler := api.New(apiCfg, svc, store, log)
 	if *web {
-		handler = withUI(handler, *token)
+		handler = withUI(handler)
 	}
 	handler = api.LoopbackHostOnly(handler)
 
@@ -180,15 +186,21 @@ func run() error {
 	})
 	fmt.Println(string(hello))
 	log.Info("listening", "addr", ln.Addr().String(), "settings", path, "provider", svc.Status().Provider)
+	closeLink := func() {}
+	if *dev && !*web {
+		fmt.Fprintln(os.Stderr, "untisd: with 'make dev' running, open", pageLink(devPage, *token))
+	}
 	if *web {
-		url := fmt.Sprintf("http://127.0.0.1:%d/", ln.Addr().(*net.TCPAddr).Port)
-		fmt.Fprintln(os.Stderr, "untisd: web interface at", url)
+		link := pageLink(fmt.Sprintf("http://127.0.0.1:%d/", ln.Addr().(*net.TCPAddr).Port), *token)
+		fmt.Fprintln(os.Stderr, "untisd: web interface at", link)
+		fmt.Fprintln(os.Stderr, "untisd: keep this address to yourself, it gives access to your data")
 		if !*noBrowser {
-			if err := openBrowser(url); err != nil {
+			if closeLink, err = openLink(link); err != nil {
 				log.Warn("could not open the browser", "err", err)
 			}
 		}
 	}
+	defer func() { closeLink() }()
 
 	go svc.Run(ctx)
 	go updater.Run(ctx)
@@ -222,16 +234,17 @@ func run() error {
 	// The event stream never ends on its own, so Shutdown times out;
 	// close what is left and start the new version on the same address.
 	_ = srv.Close()
+	closeLink() // a successful reexec runs no deferred calls
 	exe := updater.Install().Exe
 	log.Info("restarting into the updated version", "exe", exe)
-	return reexec(exe, []string{resumeAddrEnv + "=" + ln.Addr().String(), resumeTokenEnv + "=" + *token})
+	return reexec(exe, []string{resumeAddrEnv + "=" + ln.Addr().String(), resumeTokenEnv + "=" + *token, resumeLinkedEnv + "=1"})
 }
 
 // withUI serves the API under /api/ and the embedded frontend elsewhere.
-func withUI(apiHandler http.Handler, token string) http.Handler {
+func withUI(apiHandler http.Handler) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("/api/", apiHandler)
-	mux.Handle("/", webui.Handler(webui.Files(), token))
+	mux.Handle("/", webui.Handler(webui.Files()))
 	return mux
 }
 

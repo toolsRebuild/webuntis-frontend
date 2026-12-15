@@ -11,6 +11,7 @@ import type {
   Status,
   UpdateStatus,
 } from "./types";
+import { pageToken } from "./token";
 
 /** Where and how to reach untisd. */
 export interface Connection {
@@ -32,21 +33,24 @@ export class ApiError extends Error implements ErrorInfo {
 }
 
 /** Resolves the backend connection: through the Tauri shell inside the
- * desktop app, from the page itself in the web edition (`untisd -web`
- * serves it with the token in a meta tag), or the fixed `untisd -dev`
- * address while developing in a browser. */
+ * desktop app, from the page itself in the web edition (served by
+ * `untisd -web`), or the fixed `untisd -dev` address while developing in a
+ * browser. In a browser the token comes from the link untisd printed. */
 export async function discoverConnection(): Promise<Connection> {
-  const meta = document.querySelector<HTMLMetaElement>('meta[name="untis-token"]');
-  if (meta?.content) return { baseUrl: location.origin, token: meta.content };
   if ("__TAURI_INTERNALS__" in window) {
     const { invoke } = await import("@tauri-apps/api/core");
     const info = await invoke<{ port: number; token: string; version: string }>("backend_info");
     return { baseUrl: `http://127.0.0.1:${info.port}`, token: info.token, version: info.version };
   }
   const env = import.meta.env;
+  if (env.PROD) {
+    const token = pageToken();
+    if (!token) throw new ApiError("unauthorized", "the page was opened without its token");
+    return { baseUrl: location.origin, token };
+  }
   return {
     baseUrl: (env.VITE_BACKEND_URL as string | undefined) ?? "http://127.0.0.1:47800",
-    token: (env.VITE_BACKEND_TOKEN as string | undefined) ?? "dev",
+    token: (env.VITE_BACKEND_TOKEN as string | undefined) ?? pageToken() ?? "",
   };
 }
 

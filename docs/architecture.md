@@ -80,9 +80,23 @@ cmd/untisd ──▶ api ──▶ service ──▶ provider ──┬──▶
 
 On start `untisd` prints `{"port", "token", "version"}` as its first
 line. The Tauri shell reads it and passes it to the frontend
-(`backend_info` command). `-dev` fixes port 47800 and token `dev` for
-browser development; `-watch-stdin` stops the backend when the shell's
-pipe closes.
+(`backend_info` command). `-dev` fixes port 47800 for browser development
+and prints a link with the token; `-watch-stdin` stops the backend when
+the shell's pipe closes.
+
+Whoever has the token can change `backend.cli.binary` and thereby run any
+program as the user, and every user of the machine can connect to
+127.0.0.1. So the pages of the web edition (`internal/webui`) never
+contain the token, and `-dev` has no fixed one. The browser gets it from
+the link `untisd` prints, `http://127.0.0.1:PORT/#token=…`, and keeps it in localStorage
+(`core/api/token.ts`):
+
+- The part after `#` is not sent to the server.
+- The browser is started with a private temporary file that leads to the
+  link (`cmd/untisd/link.go`), because other users can read command lines
+  (not on Windows, where it is started with the link).
+- There is no login cookie: browsers send cookies to every port of a host,
+  so another user's server on 127.0.0.1 would receive it.
 
 ### Updates
 
@@ -132,7 +146,8 @@ reach the frontend in either order, and the higher number wins.
 
 The web edition restarts in place on Unix (`exec`), handing its address
 and token to the new process through the environment, so the open tab
-keeps working; on Windows the user starts it again. The desktop app
+keeps working (coming from 1.3.0 or older, which did not store the token
+in the tab, the new version opens a new one); on Windows the user starts it again. The desktop app
 restarts through the shell's `restart_app` command.
 
 For testing, `UNTISD_UPDATE_URL` points the updater at another server

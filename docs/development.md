@@ -26,6 +26,16 @@ make backend-dev   # untisd on 127.0.0.1:47800
 make dev           # Vite on http://localhost:1420
 ```
 
+Then open the link that `make backend-dev` prints
+(`http://localhost:1420/#token=…`). The token changes on every start,
+because other users of the machine could otherwise use your backend to run
+programs as you. On a machine that only you use, you can keep one token
+and open the link just once:
+
+```bash
+cd backend && go run ./cmd/untisd -dev -token something
+```
+
 The app starts with **sample data**: a made-up school, student, teachers
 and rooms, generated relative to the current week so that every lesson
 state, countdown and notification shows up. It is the same data as in
@@ -38,7 +48,7 @@ so once you have logged in it shows your real timetable instead.
 |---|---|
 | `make app` | desktop app in development mode |
 | `make web` | web edition: one `untisd` with the frontend built in (`backend/bin/untisd`) |
-| `make backend-dev` | backend on port 47800 with token `dev`, for `make dev` |
+| `make backend-dev` | backend on port 47800, for `make dev`; prints the link to open |
 | `make dev` | frontend dev server |
 | `make test` | Go, TypeScript, Rust and release script tests |
 | `make lint` | `go vet`, the Go tests and `tsc` |
