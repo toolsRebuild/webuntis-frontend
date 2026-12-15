@@ -30,7 +30,7 @@ done < <($R targets)
 
 # ... and every one of them actually compiles.
 while IFS=/ read -r goos goarch goarm; do
-  if (cd backend && CGO_ENABLED=0 GOOS=$goos GOARCH=$goarch GOARM=$goarm go build -o /dev/null ./cmd/untisd) 2>/dev/null; then :; else
+  if (cd backend && CGO_ENABLED=0 GOOS=$goos GOARCH=$goarch GOARM=$goarm go build -trimpath -o /dev/null ./cmd/untisd) 2>/dev/null; then :; else
     echo "FAIL $goos/$goarch${goarm:+/$goarm} does not compile"; fail=1
   fi
 done < <($R targets)
