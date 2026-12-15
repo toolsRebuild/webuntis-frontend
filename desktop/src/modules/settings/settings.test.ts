@@ -136,4 +136,27 @@ describe("settings page", () => {
     expect(resetAll).toHaveBeenCalled();
     vi.unstubAllGlobals();
   });
+
+  const stored = { backend: { cli: { binary: "/usr/bin/untis" } }, state: { homework: { done: ["1"] } } };
+
+  it("copies and exports the settings without local data and CLI paths", async () => {
+    const c = await testContext(snapshot(), [mod, settingsPage], { t: { text: "x" }, ...stored });
+    const writeText = vi.fn(async (_text: string) => {});
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    const el = settingsPage.route!.render(c, new Scope(), new URLSearchParams());
+    [...el.querySelectorAll<HTMLButtonElement>(".btn")].find((b) => b.textContent?.includes("Copy JSON"))!.click();
+    const shared = { t: { text: "x" }, backend: { cli: {} } };
+    expect(JSON.parse(writeText.mock.calls[0][0])).toEqual(shared);
+    vi.unstubAllGlobals();
+
+    // jsdom has no object URLs and does not follow downloads.
+    let written = "";
+    vi.stubGlobal("Blob", class { constructor(parts: string[]) { written = parts.join(""); } });
+    vi.stubGlobal("URL", { createObjectURL: () => "blob:x", revokeObjectURL: () => {} });
+    const follow = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    [...el.querySelectorAll<HTMLButtonElement>(".btn")].find((b) => b.textContent === "Export")!.click();
+    expect(JSON.parse(written)).toEqual(shared);
+    follow.mockRestore();
+    vi.unstubAllGlobals();
+  });
 });
