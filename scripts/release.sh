@@ -117,7 +117,8 @@ Untis web edition $VERSION ($goos/$suffix)
 Run:   ./$bin -web
 It starts a local server on 127.0.0.1 and opens the app in your browser.
 Without a browser opener (e.g. on a server), add -no-browser and open the
-printed address yourself.
+printed address yourself. Use all of it, including #token=..., and keep it
+to yourself: it gives access to your data.
 
 Sample data is shown until you log in to WebUntis: press "Log in" in
 the top bar. untis (https://github.com/toolsRebuild/webuntis-scraper)

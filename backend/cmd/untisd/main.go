@@ -180,15 +180,18 @@ func run() error {
 	})
 	fmt.Println(string(hello))
 	log.Info("listening", "addr", ln.Addr().String(), "settings", path, "provider", svc.Status().Provider)
+	closeLink := func() {}
 	if *web {
-		url := fmt.Sprintf("http://127.0.0.1:%d/", ln.Addr().(*net.TCPAddr).Port)
-		fmt.Fprintln(os.Stderr, "untisd: web interface at", url)
+		link := pageLink(fmt.Sprintf("http://127.0.0.1:%d/", ln.Addr().(*net.TCPAddr).Port), *token)
+		fmt.Fprintln(os.Stderr, "untisd: web interface at", link)
+		fmt.Fprintln(os.Stderr, "untisd: keep this address to yourself, it gives access to your data")
 		if !*noBrowser {
-			if err := openBrowser(url); err != nil {
+			if closeLink, err = openLink(link); err != nil {
 				log.Warn("could not open the browser", "err", err)
 			}
 		}
 	}
+	defer func() { closeLink() }()
 
 	go svc.Run(ctx)
 	go updater.Run(ctx)
@@ -222,6 +225,7 @@ func run() error {
 	// The event stream never ends on its own, so Shutdown times out;
 	// close what is left and start the new version on the same address.
 	_ = srv.Close()
+	closeLink() // a successful reexec runs no deferred calls
 	exe := updater.Install().Exe
 	log.Info("restarting into the updated version", "exe", exe)
 	return reexec(exe, []string{resumeAddrEnv + "=" + ln.Addr().String(), resumeTokenEnv + "=" + *token})
