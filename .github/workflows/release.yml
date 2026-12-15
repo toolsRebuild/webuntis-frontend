@@ -3,9 +3,16 @@ name: Release
 # Tags v* build everything and publish a GitHub release.
 # Pull requests that touch the release machinery run the same builds as a
 # dry run (nothing is published), so a broken release never reaches a tag.
+# Pushes to master that touch it do so too: pull requests and tags can read
+# the Rust caches of master, but not those of other pull requests.
 on:
   push:
     tags: ["v*"]
+    branches: [master]
+    paths: # not evaluated for tags, so every v* tag still builds
+      - .github/workflows/release.yml
+      - scripts/release.sh
+      - desktop/src-tauri/**
   pull_request:
     paths:
       - .github/workflows/release.yml
