@@ -5,6 +5,7 @@ import { h, replace } from "@/core/dom";
 import { defineModule } from "@/core/module";
 import type { Scope } from "@/core/reactive";
 import { live } from "@/modules/dashboard/widgets";
+import { guarded } from "@/ui/guarded";
 import { mergeBreaks, schoolDaysUntil, upcoming } from "./logic";
 
 function opt<T>(ctx: AppContext, key: string): T {
@@ -39,12 +40,12 @@ function holidayRow(ctx: AppContext, hd: Holiday, all: Holiday[]): HTMLElement {
 
 function renderHolidays(ctx: AppContext, scope: Scope): HTMLElement {
   const body = h("div", { class: "list-page" });
-  const render = () => {
+  const render = guarded(ctx, body, "This view failed to render: {error}", () => {
     const snap = ctx.data.overview.get();
     if (!snap) return replace(body, h("div", { class: "skeleton" }));
     const list = prepare(ctx, snap.holidays);
     replace(body, h("section", { class: "card" }, h("h2", { class: "card-title" }, ctx.i18n.t("Holidays")), list.length ? list.map((hd) => holidayRow(ctx, hd, snap.holidays)) : h("div", { class: "empty" }, ctx.i18n.t("No holidays known."))));
-  };
+  });
   scope.watch(ctx.data.overview, render);
   scope.watch(ctx.settings.document, render, false);
   return h("div", { class: "page narrow" }, body);

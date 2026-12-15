@@ -21,10 +21,17 @@ export class Signal<T> implements ReadSignal<T> {
     return this.value;
   }
 
+  /** A subscriber that throws is logged and does not keep the others from running. */
   set(value: T): void {
     if (this.equals(this.value, value)) return;
     this.value = value;
-    for (const fn of [...this.subs]) fn(value);
+    for (const fn of [...this.subs]) {
+      try {
+        fn(value);
+      } catch (err) {
+        console.error("signal subscriber failed", err);
+      }
+    }
   }
 
   update(fn: (value: T) => T): void {

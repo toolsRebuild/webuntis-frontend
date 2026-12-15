@@ -4,6 +4,7 @@ import { h, replace } from "@/core/dom";
 import { defineModule } from "@/core/module";
 import type { Scope } from "@/core/reactive";
 import { live } from "@/modules/dashboard/widgets";
+import { guarded } from "@/ui/guarded";
 import { missedLessons, totals, type AbsenceTotals } from "./logic";
 
 function opt<T>(ctx: AppContext, key: string): T {
@@ -42,7 +43,7 @@ function absenceRow(ctx: AppContext, a: Absence, grid: Period[]): HTMLElement {
 
 function renderAbsences(ctx: AppContext, scope: Scope): HTMLElement {
   const body = h("div", { class: "list-page" });
-  const render = () => {
+  const render = guarded(ctx, body, "This view failed to render: {error}", () => {
     const snap = ctx.data.overview.get();
     if (!snap) return replace(body, h("div", { class: "skeleton" }));
     const list = select(ctx, snap.absences);
@@ -58,7 +59,7 @@ function renderAbsences(ctx: AppContext, scope: Scope): HTMLElement {
       snap.errors.absences ? h("div", { class: "muted small" }, ctx.i18n.t("Absences could not be loaded: {error}", { error: snap.errors.absences })) : null,
       h("div", { class: "muted small" }, ctx.i18n.t("Covers {from} – {to}; change the history under Settings › Data source.", { from: ctx.i18n.date(snap.meta.from), to: ctx.i18n.date(snap.meta.to) })),
     );
-  };
+  });
   scope.watch(ctx.data.overview, render);
   scope.watch(ctx.settings.document, render, false);
   return h("div", { class: "page narrow" }, body);

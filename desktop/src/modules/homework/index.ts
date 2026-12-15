@@ -7,6 +7,7 @@ import { IdSet } from "@/core/local-state";
 import { defineModule } from "@/core/module";
 import type { Scope } from "@/core/reactive";
 import { live } from "@/modules/dashboard/widgets";
+import { guarded } from "@/ui/guarded";
 import { sortHomework, stateOf, type HomeworkSort } from "./logic";
 
 function opt<T>(ctx: AppContext, key: string): T {
@@ -59,7 +60,7 @@ function homeworkRow(ctx: AppContext, hw: Homework, st: ReturnType<typeof stateO
 
 function renderHomework(ctx: AppContext, scope: Scope): HTMLElement {
   const body = h("div", { class: "list-page" });
-  const render = () => {
+  const render = guarded(ctx, body, "This view failed to render: {error}", () => {
     const snap = ctx.data.overview.get();
     if (!snap) return replace(body, h("div", { class: "skeleton" }));
     const { list, state, t, done } = prepare(ctx, snap.homework);
@@ -75,7 +76,7 @@ function renderHomework(ctx: AppContext, scope: Scope): HTMLElement {
       ),
       h("div", { class: "muted small" }, ctx.i18n.t("Ticking homework off only marks it here; WebUntis is not changed.")),
     );
-  };
+  });
   scope.watch(ctx.data.overview, render);
   scope.watch(ctx.settings.document, render, false);
   return h("div", { class: "page narrow" }, body);

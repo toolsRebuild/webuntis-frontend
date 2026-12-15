@@ -12,6 +12,20 @@ describe("Signal", () => {
     expect(fn.mock.calls).toEqual([[1], [2]]);
   });
 
+  it("keeps notifying after a subscriber that throws", () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const s = new Signal(1);
+    const after = vi.fn();
+    s.subscribe(() => {
+      throw new Error("boom");
+    }, false);
+    s.subscribe(after, false);
+    s.set(2);
+    expect(after.mock.calls).toEqual([[2]]);
+    expect(log).toHaveBeenCalledOnce();
+    log.mockRestore();
+  });
+
   it("computed follows its dependencies", () => {
     const a = new Signal(2);
     const b = new Signal(3);

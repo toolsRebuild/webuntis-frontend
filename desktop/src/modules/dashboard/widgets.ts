@@ -4,17 +4,19 @@ import { addDays, minutes, nowMinutes, startOfWeek, today } from "@/core/dates";
 import { h, replace } from "@/core/dom";
 import type { Scope } from "@/core/reactive";
 import type { WidgetDef } from "@/core/widgets";
+import { guarded } from "@/ui/guarded";
 import { showLessonDetails, statusText } from "@/ui/lesson";
 import { nowNext, takesPlace } from "./now";
 
-/** Re-renders a widget whenever the overview or the settings change. */
+/** Re-renders a widget whenever the overview or the settings change. A
+ * widget that fails shows its error and leaves the others alone. */
 export function live(ctx: AppContext, scope: Scope, draw: (snap: Snapshot) => HTMLElement | HTMLElement[] | null, everyMs = 0): HTMLElement {
   const box = h("div", { class: "widget-content" });
-  const render = () => {
+  const render = guarded(ctx, box, "Widget failed: {error}", () => {
     const snap = ctx.data.overview.get();
     if (!snap) return replace(box, h("div", { class: "skeleton" }));
     replace(box, draw(snap) ?? h("div", { class: "muted small" }, ctx.i18n.t("Nothing to show.")));
-  };
+  });
   scope.watch(ctx.data.overview, render);
   scope.watch(ctx.settings.document, render, false);
   if (everyMs) scope.interval(render, everyMs);

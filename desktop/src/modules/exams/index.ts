@@ -5,6 +5,7 @@ import { h, replace } from "@/core/dom";
 import { defineModule } from "@/core/module";
 import type { Scope } from "@/core/reactive";
 import { live } from "@/modules/dashboard/widgets";
+import { guarded } from "@/ui/guarded";
 import { groupBy } from "@/ui/relative";
 import { examTitle, sortExams } from "./logic";
 
@@ -39,7 +40,7 @@ function examRow(ctx: AppContext, e: Exam, t: string): HTMLElement {
 function renderExams(ctx: AppContext, scope: Scope): HTMLElement {
   const body = h("div", { class: "list-page" });
   const i = ctx.i18n;
-  const render = () => {
+  const render = guarded(ctx, body, "This view failed to render: {error}", () => {
     const snap = ctx.data.overview.get();
     if (!snap) return replace(body, h("div", { class: "skeleton" }));
     const t = today();
@@ -67,7 +68,7 @@ function renderExams(ctx: AppContext, scope: Scope): HTMLElement {
         : h("div", { class: "card empty" }, i.t("No exams in the loaded period.")),
       snap.errors.exams ? h("div", { class: "muted small" }, i.t("Exams could not be loaded: {error}", { error: snap.errors.exams })) : null,
     );
-  };
+  });
   scope.watch(ctx.data.overview, render);
   scope.watch(ctx.settings.document, render, false);
   return h("div", { class: "page narrow" }, body);
