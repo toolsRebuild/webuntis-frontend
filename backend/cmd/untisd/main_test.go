@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -90,6 +91,63 @@ func TestProcess(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		cmd.Process.Kill()
 		t.Fatal("untisd did not exit after stdin closed")
+	}
+}
+
+// TestBrokenSettingsFile starts untisd with broken files: the app's own one
+// must not stop it, one named with -settings must stay where it is.
+func TestBrokenSettingsFile(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds a binary")
+	}
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "untisd")
+	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("build: %v\n%s", err, out)
+	}
+	for _, env := range []string{"HOME", "XDG_CONFIG_HOME", "AppData"} {
+		t.Setenv(env, dir)
+	}
+	own, err := settings.DefaultPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(dir, "config.toml")
+	if err := os.MkdirAll(filepath.Dir(own), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{own, other} {
+		if err := os.WriteFile(path, []byte("x = 1\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// A start that fails for another reason must not move the file: the next
+	// one would use the defaults and have nothing to report.
+	taken, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer taken.Close()
+	if out, err := exec.Command(bin, "-watch-stdin", "-addr", taken.Addr().String()).CombinedOutput(); err == nil {
+		t.Errorf("started on an address that is taken\n%s", out)
+	}
+	if _, err := os.Stat(own); err != nil {
+		t.Errorf("moved without a start: %v", err)
+	}
+
+	// Without a stdin, -watch-stdin ends untisd as soon as it has started.
+	if out, err := exec.Command(bin, "-watch-stdin").CombinedOutput(); err != nil {
+		t.Errorf("own file: %v, want a normal start\n%s", err, out)
+	}
+	if kept, _ := filepath.Glob(own + ".broken-*"); len(kept) != 1 {
+		t.Errorf("kept files = %v, want one", kept)
+	}
+	if out, err := exec.Command(bin, "-watch-stdin", "-settings", other).CombinedOutput(); err == nil || !strings.Contains(string(out), other) {
+		t.Errorf("-settings: %v, want an error that names %s\n%s", err, other, out)
+	}
+	if _, err := os.Stat(other); err != nil {
+		t.Errorf("the file named with -settings is gone: %v", err)
 	}
 }
 

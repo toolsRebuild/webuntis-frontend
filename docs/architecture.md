@@ -56,6 +56,9 @@ cmd/untisd ──▶ api ──▶ service ──▶ provider ──┬──▶
   swaps the provider when the data source settings change.
 - **settings** stores one JSON document atomically with mode 600. The
   frontend owns its schema; the backend only reads the `backend` subtree.
+  A broken file is renamed to `settings.json.broken-<time>`, and the app
+  starts with the defaults and says so in a banner. With `-settings FILE`
+  it is an error instead, because the file may belong to something else.
 - **update** looks for newer releases and installs one when the user
   presses the update button; see [Updates](#updates) below.
 - **api** serves it on 127.0.0.1 with a per-process token:
@@ -63,7 +66,7 @@ cmd/untisd ──▶ api ──▶ service ──▶ provider ──┬──▶
 | Method | Path | |
 |---|---|---|
 | GET | `/api/health` | liveness (no token) |
-| GET | `/api/status` | provider, refresh times, last error, CLI version |
+| GET | `/api/status` | provider, refresh times, last error, CLI version, a broken settings file |
 | GET | `/api/snapshot?from&to[&fresh=1]` | data for a window |
 | GET | `/api/overview[?fresh=1]` | the background-refreshed window |
 | POST | `/api/refresh` | refetch now; returns the changes |

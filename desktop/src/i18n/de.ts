@@ -33,6 +33,11 @@ export const de: Dictionary = {
     "WebUntis hat die Anmeldung abgelehnt. Melde dich erneut an, um die Zugangsdaten zu aktualisieren.",
   "WebUntis could not be reached. Cached data is shown where available.":
     "WebUntis ist nicht erreichbar. Wo möglich werden zwischengespeicherte Daten angezeigt.",
+  "Your settings file could not be read, so the app started with the default settings.":
+    "Deine Einstellungsdatei konnte nicht gelesen werden, daher ist die App mit den Standardeinstellungen gestartet.",
+  "The old file was kept as {file} ({error}).": "Die alte Datei liegt jetzt unter {file} ({error}).",
+  "To restore it, quit the app (web edition: stop untisd), repair the file and rename it back to settings.json.":
+    "Zum Wiederherstellen beende die App (Web-Version: untisd), repariere die Datei und benenne sie wieder in settings.json um.",
   "The local backend is not reachable.": "Das lokale Backend ist nicht erreichbar.",
   "Today": "Heute",
   "Tomorrow": "Morgen",

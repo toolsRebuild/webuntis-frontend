@@ -17,7 +17,7 @@ export function mountShell(root: HTMLElement, ctx: AppContext): void {
     "div",
     { class: "app" },
     sidebar(ctx, scope),
-    h("div", { class: "main" }, h("header", { class: "topbar" }, title, h("div", { class: "spacer" }), statusArea(ctx, scope)), banner, content),
+    h("div", { class: "main" }, h("header", { class: "topbar" }, title, h("div", { class: "spacer" }), statusArea(ctx, scope)), settingsBanner(ctx, scope), banner, content),
     toasts(ctx, scope),
   );
   replace(root, app);
@@ -162,6 +162,36 @@ function errorBanner(ctx: AppContext, err: ErrorInfo): HTMLElement {
     h("button", { class: "btn", onclick: () => ctx.router.navigate("/settings") }, ctx.i18n.t("Settings")),
     h("button", { class: "btn", onclick: () => void ctx.data.loadOverview(true) }, ctx.i18n.t("Retry")),
   );
+}
+
+/** Says that the settings are gone and where the broken file is. */
+function settingsBanner(ctx: AppContext, scope: Scope): HTMLElement {
+  const slot = h("div", { class: "banner-slot" });
+  let dismissed = false;
+  const render = () => {
+    const broken = ctx.data.status.get()?.settingsError;
+    if (!broken || dismissed) return replace(slot);
+    replace(
+      slot,
+      h(
+        "div",
+        { class: "banner banner-warning" },
+        icon("alert"),
+        h(
+          "div",
+          null,
+          h("strong", null, ctx.i18n.t("Your settings file could not be read, so the app started with the default settings.")),
+          h("div", { class: "small muted" }, ctx.i18n.t("The old file was kept as {file} ({error}).", { file: broken.file, error: broken.message })),
+          h("div", { class: "small muted" }, ctx.i18n.t("To restore it, quit the app (web edition: stop untisd), repair the file and rename it back to settings.json.")),
+        ),
+        h("div", { class: "spacer" }),
+        h("button", { class: "btn", onclick: () => { dismissed = true; render(); } }, ctx.i18n.t("Dismiss")),
+      ),
+    );
+  };
+  scope.watch(ctx.data.status, render);
+  scope.watch(ctx.settings.document, render, false); // language
+  return slot;
 }
 
 function toasts(ctx: AppContext, scope: Scope): HTMLElement {

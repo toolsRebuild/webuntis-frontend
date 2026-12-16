@@ -121,17 +121,27 @@ func run() error {
 		return err
 	}
 
-	path := *settingsPath
+	// Before the settings: opening them may move a broken file, which the
+	// user only hears about if the start succeeds.
+	ln, err := net.Listen("tcp", *addr)
+	if err != nil {
+		return err
+	}
+
+	path, open := *settingsPath, settings.Open
 	if path == "" {
 		p, err := settings.DefaultPath()
 		if err != nil {
 			return err
 		}
-		path = p
+		path, open = p, settings.OpenOrReset
 	}
-	store, err := settings.Open(path)
+	store, err := open(path)
 	if err != nil {
 		return err
+	}
+	if b := store.Broken(); b != nil {
+		log.Warn("the settings file is broken, starting with the defaults", "settings", path, "err", b.Message, "kept", b.File)
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -175,10 +185,6 @@ func run() error {
 	}
 	handler = api.LoopbackHostOnly(handler)
 
-	ln, err := net.Listen("tcp", *addr)
-	if err != nil {
-		return err
-	}
 	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
 
 	hello, _ := json.Marshal(map[string]any{

@@ -65,6 +65,25 @@ describe("shell", () => {
     expect(root.querySelector(".banner")?.textContent).toContain("WebUntis rejected the login");
   });
 
+  it("tells where a broken settings file was kept, until dismissed", async () => {
+    const ctx = await testContext(snapshot(), [page("b", 1)]);
+    const service = { provider: "sample", lastRefresh: null, nextRefresh: null, lastError: null, backend: {} };
+    const status = vi.mocked(ctx.api.status);
+    const root = document.createElement("div");
+    mountShell(root, ctx);
+    status.mockResolvedValue({ version: "t", settingsPath: "/c/settings.json", service });
+    await ctx.data.loadStatus();
+    expect(root.querySelector(".banner")).toBeNull();
+
+    status.mockResolvedValue({ version: "t", settingsPath: "/c/settings.json", service, settingsError: { file: "/c/settings.json.broken-1", message: "not a JSON object" } });
+    await ctx.data.loadStatus();
+    expect(root.querySelector(".banner")!.textContent).toContain("/c/settings.json.broken-1 (not a JSON object)");
+    root.querySelector<HTMLButtonElement>(".banner .btn")!.click();
+    status.mockResolvedValue({ ...(await ctx.api.status()) }); // the next refresh reports it again
+    await ctx.data.loadStatus();
+    expect(root.querySelector(".banner")).toBeNull();
+  });
+
   it("collapses the sidebar through the settings", async () => {
     const ctx = await testContext(snapshot(), [page("b", 1)]);
     const root = document.createElement("div");

@@ -14,4 +14,8 @@ describe("startupError", () => {
     expect(text).toContain("Could not reach the untis backend");
     expect(text).toContain("refused");
   });
+
+  it("shows the reason the desktop shell gives, which is a string", () => {
+    expect(startupError("untisd exited early: no access").textContent).toContain("no access");
+  });
 });

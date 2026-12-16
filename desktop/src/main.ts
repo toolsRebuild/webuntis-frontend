@@ -23,7 +23,7 @@ window.addEventListener("hashchange", () => {
 });
 
 const root = document.getElementById("app")!;
-boot(root).catch((err: Error) => {
+boot(root).catch((err: unknown) => {
   console.error(err);
   replace(root, startupError(err));
 });

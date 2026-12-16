@@ -7,6 +7,7 @@
 package settings
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 )
 
 // Version of the document layout, stored as "$version".
@@ -26,7 +28,8 @@ type Document = map[string]any
 
 // Store keeps the settings in memory and on disk.
 type Store struct {
-	path string
+	path   string
+	broken *BrokenError
 
 	mu   sync.RWMutex
 	doc  Document
@@ -36,6 +39,16 @@ type Store struct {
 	notifyMu sync.Mutex
 	seq      int
 	notified int
+}
+
+// BrokenError is a settings file that holds no settings document.
+type BrokenError struct {
+	File    string `json:"file"`
+	Message string `json:"message"`
+}
+
+func (e *BrokenError) Error() string {
+	return fmt.Sprintf("settings: %s is broken: %s", e.File, e.Message)
 }
 
 // DefaultPath is $XDG_CONFIG_HOME/untis-gui/settings.json (or the
@@ -49,7 +62,8 @@ func DefaultPath() (string, error) {
 }
 
 // Open loads the settings at path. A missing file is not an error: the
-// store starts empty and creates the file on the first write.
+// store starts empty and creates the file on the first write. A file that
+// holds no settings document is a BrokenError and stays as it is.
 func Open(path string) (*Store, error) {
 	s := &Store{path: path, doc: Document{}}
 	data, err := os.ReadFile(path)
@@ -59,8 +73,13 @@ func Open(path string) (*Store, error) {
 	case err != nil:
 		return nil, err
 	}
+	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf")) // some Windows editors add a byte order mark
 	if err := json.Unmarshal(data, &s.doc); err != nil {
-		return nil, fmt.Errorf("settings: %s is not valid JSON: %w", path, err)
+		msg := err.Error()
+		if json.Valid(data) && bytes.TrimSpace(data)[0] != '{' {
+			msg = "not a JSON object"
+		}
+		return nil, &BrokenError{File: path, Message: msg}
 	}
 	if s.doc == nil {
 		s.doc = Document{}
@@ -69,8 +88,44 @@ func Open(path string) (*Store, error) {
 	return s, nil
 }
 
+// OpenOrReset is Open for the app's own settings file: a broken one is kept
+// under another name, see Broken, and the store starts empty. The app could
+// not start to repair it otherwise. Do not use it for a path the user typed,
+// which may lead to a file of another program.
+func OpenOrReset(path string) (*Store, error) {
+	s, err := Open(path)
+	var broken *BrokenError
+	if !errors.As(err, &broken) {
+		return s, err
+	}
+	file, err := moveAside(path, time.Now())
+	if errors.Is(err, fs.ErrNotExist) { // another untisd was faster
+		return Open(path)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%w; moving it aside: %w", broken, err)
+	}
+	return &Store{path: path, doc: Document{}, broken: &BrokenError{File: file, Message: broken.Message}}, nil
+}
+
+// moveAside renames a broken settings file to a name that is still free and
+// returns that name.
+func moveAside(path string, now time.Time) (string, error) {
+	base := path + ".broken-" + now.Format("20060102-150405")
+	to := base
+	for n := 2; ; n++ {
+		if _, err := os.Lstat(to); err != nil {
+			return to, os.Rename(path, to)
+		}
+		to = fmt.Sprintf("%s-%d", base, n)
+	}
+}
+
 // Path is where the settings are stored.
 func (s *Store) Path() string { return s.path }
+
+// Broken is the file OpenOrReset had to move aside, or nil.
+func (s *Store) Broken() *BrokenError { return s.broken }
 
 // Get returns a copy of the whole document.
 func (s *Store) Get() Document {
