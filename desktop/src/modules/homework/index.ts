@@ -1,12 +1,13 @@
 import type { AppContext } from "@/core/app";
 import type { Homework } from "@/core/api/types";
-import { daysBetween, today } from "@/core/dates";
+import { daysBetween, hasDate, today } from "@/core/dates";
 import { h, replace } from "@/core/dom";
 import { icon } from "@/core/icons";
 import { IdSet } from "@/core/local-state";
 import { defineModule } from "@/core/module";
 import type { Scope } from "@/core/reactive";
 import { live } from "@/modules/dashboard/widgets";
+import { guarded } from "@/ui/guarded";
 import { sortHomework, stateOf, type HomeworkSort } from "./logic";
 
 function opt<T>(ctx: AppContext, key: string): T {
@@ -34,6 +35,7 @@ function homeworkRow(ctx: AppContext, hw: Homework, st: ReturnType<typeof stateO
   });
   box.addEventListener("change", () => done.set(hw.id, box.checked));
   const due = daysBetween(t, hw.dueDate);
+  const when = st === "done" ? i.t("done") : !hasDate(hw.dueDate) ? i.t("no due date") : due < 0 ? i.t("overdue by {n} d", { n: -due }) : i.relativeDay(hw.dueDate, t);
   return h(
     "div",
     { class: ["list-row", "hw", `hw-${st}`], dataset: { id: hw.id } },
@@ -52,14 +54,14 @@ function homeworkRow(ctx: AppContext, hw: Homework, st: ReturnType<typeof stateO
       "div",
       { class: "list-date right" },
       h("strong", null, i.date(hw.dueDate, "weekdayDay")),
-      h("span", { class: ["small", st === "overdue" ? "bad" : "muted"] }, st === "done" ? i.t("done") : due < 0 ? i.t("overdue by {n} d", { n: -due }) : i.relativeDay(hw.dueDate, t)),
+      h("span", { class: ["small", st === "overdue" ? "bad" : "muted"] }, when),
     ),
   );
 }
 
 function renderHomework(ctx: AppContext, scope: Scope): HTMLElement {
   const body = h("div", { class: "list-page" });
-  const render = () => {
+  const render = guarded(ctx, body, "page", () => {
     const snap = ctx.data.overview.get();
     if (!snap) return replace(body, h("div", { class: "skeleton" }));
     const { list, state, t, done } = prepare(ctx, snap.homework);
@@ -74,7 +76,7 @@ function renderHomework(ctx: AppContext, scope: Scope): HTMLElement {
       ),
       h("div", { class: "muted small" }, ctx.i18n.t("Ticking homework off only marks it here; WebUntis is not changed.")),
     );
-  };
+  });
   scope.watch(ctx.data.overview, render);
   scope.watch(ctx.settings.document, render, false);
   return h("div", { class: "page narrow" }, body);

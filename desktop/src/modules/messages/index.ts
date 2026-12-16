@@ -6,6 +6,7 @@ import { IdSet } from "@/core/local-state";
 import { defineModule } from "@/core/module";
 import type { Scope } from "@/core/reactive";
 import { live } from "@/modules/dashboard/widgets";
+import { guarded } from "@/ui/guarded";
 
 function opt<T>(ctx: AppContext, key: string): T {
   return ctx.settings.get<T>(`messages.${key}`);
@@ -48,7 +49,7 @@ function messageRow(ctx: AppContext, m: Message): HTMLElement {
 
 function renderMessages(ctx: AppContext, scope: Scope): HTMLElement {
   const body = h("div", { class: "list-page" });
-  const render = () => {
+  const render = guarded(ctx, body, "page", () => {
     const snap = ctx.data.overview.get();
     if (!snap) return replace(body, h("div", { class: "skeleton" }));
     const list = visibleMessages(ctx, snap.messages);
@@ -63,7 +64,7 @@ function renderMessages(ctx: AppContext, scope: Scope): HTMLElement {
       ),
       h("div", { class: "muted small" }, ctx.i18n.t("Clicking a message marks it read here only; open WebUntis to read the full text.")),
     );
-  };
+  });
   scope.watch(ctx.data.overview, render);
   scope.watch(ctx.settings.document, render, false);
   return h("div", { class: "page narrow" }, body);

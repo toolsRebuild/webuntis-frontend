@@ -1,10 +1,11 @@
 import type { AppContext } from "@/core/app";
 import type { Exam } from "@/core/api/types";
-import { daysBetween, today } from "@/core/dates";
+import { daysBetween, hasDate, today } from "@/core/dates";
 import { h, replace } from "@/core/dom";
 import { defineModule } from "@/core/module";
 import type { Scope } from "@/core/reactive";
 import { live } from "@/modules/dashboard/widgets";
+import { guarded } from "@/ui/guarded";
 import { groupBy } from "@/ui/relative";
 import { examTitle, sortExams } from "./logic";
 
@@ -21,7 +22,7 @@ function examRow(ctx: AppContext, e: Exam, t: string): HTMLElement {
   return h(
     "div",
     { class: ["list-row", days < 0 && "past", soon && "soon"], dataset: { id: e.id } },
-    h("div", { class: "list-date" }, h("strong", null, i.date(e.date, "weekdayDay")), e.start ? h("span", { class: "muted small" }, i.timeRange(e.start, e.end)) : null),
+    h("div", { class: "list-date" }, h("strong", null, i.date(e.date, "weekdayDay") || i.t("no date")), e.start ? h("span", { class: "muted small" }, i.timeRange(e.start, e.end)) : null),
     h("span", { class: "status-dot", style: { background: color } }),
     h(
       "div",
@@ -32,14 +33,14 @@ function examRow(ctx: AppContext, e: Exam, t: string): HTMLElement {
         : null,
     ),
     e.grade && opt<boolean>(ctx, "showGrades") ? h("span", { class: "grade", title: i.t("Grade") }, e.grade) : null,
-    opt<boolean>(ctx, "showCountdown") ? h("span", { class: ["chip", soon && "chip-warn"] }, i.relativeDay(e.date, t)) : null,
+    opt<boolean>(ctx, "showCountdown") && hasDate(e.date) ? h("span", { class: ["chip", soon && "chip-warn"] }, i.relativeDay(e.date, t)) : null,
   );
 }
 
 function renderExams(ctx: AppContext, scope: Scope): HTMLElement {
   const body = h("div", { class: "list-page" });
   const i = ctx.i18n;
-  const render = () => {
+  const render = guarded(ctx, body, "page", () => {
     const snap = ctx.data.overview.get();
     if (!snap) return replace(body, h("div", { class: "skeleton" }));
     const t = today();
@@ -47,7 +48,7 @@ function renderExams(ctx: AppContext, scope: Scope): HTMLElement {
     const { upcoming, past } = sortExams(exams, { today: t, showPast: opt(ctx, "showPast") });
     const group = (list: Exam[]) =>
       opt<string>(ctx, "groupBy") === "month"
-        ? groupBy(list, (e) => i.date(e.date, "monthYear"))
+        ? groupBy(list, (e) => i.date(e.date, "monthYear") || i.t("no date"))
         : opt<string>(ctx, "groupBy") === "subject"
           ? groupBy([...list].sort((a, b) => ctx.display.subject({ subjects: a.subjects }).localeCompare(ctx.display.subject({ subjects: b.subjects }))), (e) => ctx.display.subject({ subjects: e.subjects, info: i.t(examTitle(e)) }))
           : ([["", list]] as [string, Exam[]][]);
@@ -67,7 +68,7 @@ function renderExams(ctx: AppContext, scope: Scope): HTMLElement {
         : h("div", { class: "card empty" }, i.t("No exams in the loaded period.")),
       snap.errors.exams ? h("div", { class: "muted small" }, i.t("Exams could not be loaded: {error}", { error: snap.errors.exams })) : null,
     );
-  };
+  });
   scope.watch(ctx.data.overview, render);
   scope.watch(ctx.settings.document, render, false);
   return h("div", { class: "page narrow" }, body);

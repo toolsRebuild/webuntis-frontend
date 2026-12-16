@@ -1,5 +1,5 @@
 import type { Change, ChangeKind } from "@/core/api/types";
-import { today } from "@/core/dates";
+import { hasDate, today } from "@/core/dates";
 import type { I18n } from "@/core/i18n";
 
 /** Change kinds in the order they appear in the settings, with labels. */
@@ -37,7 +37,7 @@ export interface Described {
 /** Human text for a change, e.g. "MATH is cancelled" / "Mon 5 Oct, 08:00". */
 export function describe(i18n: I18n, c: Change, subjectName: (code: string) => string = (s) => s): Described {
   const subject = c.subject ? c.subject.split(",").map(subjectName).join(" / ") : "";
-  const when = [c.date ? `${i18n.relativeDay(c.date, today())} (${i18n.date(c.date, "weekdayDay")})` : "", c.start ? i18n.time(c.start) : ""]
+  const when = [hasDate(c.date) ? `${i18n.relativeDay(c.date, today())} (${i18n.date(c.date, "weekdayDay")})` : "", c.start ? i18n.time(c.start) : ""]
     .filter(Boolean)
     .join(", ");
   return {

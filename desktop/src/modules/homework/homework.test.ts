@@ -12,18 +12,23 @@ const hw = (id: string, due: string, extra: Partial<Homework> = {}): Homework =>
   subjects: [{ short: "ENG" }], teachers: [{ short: "BRO" }], attachments: [], ...extra,
 });
 
+const undated = (id: string) => ({ ...hw(id, "2026-10-09"), date: "", dueDate: "" });
+
 describe("homework logic", () => {
   it("derives the state", () => {
     expect(stateOf(hw("a", "2026-10-01"), "2026-10-05", false)).toBe("overdue");
     expect(stateOf(hw("a", "2026-10-09"), "2026-10-05", false)).toBe("open");
     expect(stateOf(hw("a", "2026-10-01"), "2026-10-05", true)).toBe("done");
     expect(stateOf(hw("a", "2026-10-09", { completed: true }), "2026-10-05", false)).toBe("done");
+    expect(stateOf(undated("a"), "2026-10-05", false)).toBe("open");
   });
 
   it("puts overdue first and done last", () => {
-    const items = [hw("done", "2026-10-02", { completed: true }), hw("later", "2026-10-20"), hw("over", "2026-10-01"), hw("soon", "2026-10-06")];
+    const items = [undated("undated"), hw("done", "2026-10-02", { completed: true }), hw("later", "2026-10-20"), hw("over", "2026-10-01"), hw("soon", "2026-10-06")];
     const state = (x: Homework) => stateOf(x, "2026-10-05", false);
-    expect(sortHomework(items, "due", state, () => "").map((x) => x.id)).toEqual(["over", "soon", "later", "done"]);
+    for (const sort of ["due", "given", "subject"] as const) {
+      expect(sortHomework(items, sort, state, () => "").map((x) => x.id), sort).toEqual(["over", "soon", "later", "undated", "done"]);
+    }
   });
 });
 
@@ -52,6 +57,14 @@ describe("homework view", () => {
 
     ctx.settings.set("homework.showCompleted", false);
     expect(ids()).toEqual(["2"]);
+  });
+
+  it("shows work without a due date as open", async () => {
+    const ctx = await testContext(snapshot({ homework: [undated("1")] }), [homework]);
+    await ctx.data.loadOverview();
+    const el = homework.route!.render(ctx, new Scope(), new URLSearchParams());
+    expect(el.querySelector(".hw")!.classList.contains("hw-open")).toBe(true);
+    expect(el.querySelector(".list-date")!.textContent).toBe("no due date");
   });
 
   it("widget shows only open work", async () => {

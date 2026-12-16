@@ -254,10 +254,13 @@ has stale entries.
 
 1. Create `desktop/src/modules/<name>/index.ts` exporting a `ModuleDef`.
 2. Add it to the list in `desktop/src/modules/index.ts`.
-3. Put pure logic in its own file and test it; render views and widgets
+3. Wrap a render function that runs again on new data in `guarded()`
+   (`src/ui/guarded.ts`), so that an error shows up in the page. Widgets
+   get this from `live()`.
+4. Put pure logic in its own file and test it; render views and widgets
    with the test context (`src/test/ctx.ts`) and the fixtures in
    `src/test/fixtures.ts`.
-4. Run `pnpm test` — the translation test lists every new string that
+5. Run `pnpm test` — the translation test lists every new string that
    needs a German translation in `src/i18n/de.ts`.
 
 ## Tests

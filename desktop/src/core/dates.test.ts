@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, daysBetween, hhmm, isISODate, isoWeek, minutes, range, startOfWeek, weekdayIndex } from "./dates";
+import { addDays, daysBetween, hasDate, hhmm, isISODate, isoWeek, minutes, range, startOfWeek, weekdayIndex } from "./dates";
 
 describe("dates", () => {
   it("does calendar arithmetic across months and DST", () => {
@@ -25,6 +25,11 @@ describe("dates", () => {
     expect(minutes("07:50")).toBe(470);
     expect(hhmm(470)).toBe("07:50");
     expect(range("2026-10-30", "2026-11-02")).toHaveLength(4);
+  });
+
+  it("knows whether there is a date to work with", () => {
+    expect(["2026-10-05", "2026-10-05T07:50"].map(hasDate)).toEqual([true, true]);
+    expect(["", "soon", undefined, null].map(hasDate)).toEqual([false, false, false, false]);
   });
 
   it("recognises real ISO dates only", () => {

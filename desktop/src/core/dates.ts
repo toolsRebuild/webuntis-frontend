@@ -70,6 +70,11 @@ export function isISODate(s: string | null | undefined): s is string {
   return typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && toISO(parseISO(s)) === s;
 }
 
+/** Whether the date helpers can work with s; WebUntis may leave a date out. */
+export function hasDate(s: string | null | undefined): s is string {
+  return !!s && !Number.isNaN(parseISO(s).getTime());
+}
+
 /** Longest range() returns; far beyond any real window, it only stops runaways. */
 const MAX_RANGE_DAYS = 10_000;
 
@@ -78,7 +83,7 @@ export function range(fromISO: string, toISO_: string): string[] {
   const out: string[] = [];
   // An invalid date turns into "NaN-NaN-NaN", which is <= itself and never
   // advances, so the loop would never end.
-  if (Number.isNaN(parseISO(fromISO).getTime()) || Number.isNaN(parseISO(toISO_).getTime())) return out;
+  if (!hasDate(fromISO) || !hasDate(toISO_)) return out;
   for (let d = fromISO; d <= toISO_ && out.length < MAX_RANGE_DAYS; d = addDays(d, 1)) out.push(d);
   return out;
 }
