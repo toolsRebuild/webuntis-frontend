@@ -7,6 +7,7 @@ import (
 	"context"
 	"log/slog"
 	"reflect"
+	"sort"
 	"sync"
 	"time"
 
@@ -41,9 +42,14 @@ func NewErrorInfo(err error) *ErrorInfo {
 	return &ErrorInfo{Kind: provider.KindOf(err), Message: err.Error(), At: time.Now()}
 }
 
+// maxCachedWindows is how many windows the cache holds besides the overview:
+// enough to go back and forth between weeks without loading them again.
+const maxCachedWindows = 16
+
 type cacheEntry struct {
 	snap *domain.Snapshot
 	at   time.Time
+	used time.Time
 }
 
 type call struct {
@@ -153,10 +159,12 @@ func (s *Service) ttl() time.Duration {
 // Snapshot returns the data for a window, from the cache when possible.
 // Concurrent requests for the same window share one provider call.
 func (s *Service) Snapshot(ctx context.Context, q provider.Query) (*domain.Snapshot, error) {
-	key := q.From.Format("2006-01-02") + ".." + q.To.Format("2006-01-02")
+	key := windowKey(q)
 
 	s.mu.Lock()
 	if e, ok := s.cache[key]; ok && !q.Fresh && s.now().Sub(e.at) < s.ttl() {
+		e.used = s.now()
+		s.cache[key] = e
 		s.mu.Unlock()
 		return e.snap, nil
 	}
@@ -184,23 +192,59 @@ func (s *Service) Snapshot(ctx context.Context, q provider.Query) (*domain.Snaps
 	s.mu.Lock()
 	delete(s.inflight, key)
 	if c.err == nil && gen == s.gen {
-		s.cache[key] = cacheEntry{snap: c.snap, at: s.now()}
+		now := s.now()
+		s.cache[key] = cacheEntry{snap: c.snap, at: now, used: now}
+		s.evict()
 	}
 	s.mu.Unlock()
 	close(c.done)
 	return c.snap, c.err
 }
 
+func windowKey(q provider.Query) string {
+	return q.From.Format("2006-01-02") + ".." + q.To.Format("2006-01-02")
+}
+
+// evict drops the expired windows, which Snapshot never serves, and then the
+// least recently used ones beyond maxCachedWindows. The overview stays: it is
+// the most expensive window to load, and browsing must not push it out. The
+// caller holds s.mu.
+func (s *Service) evict() {
+	now, ttl := s.now(), s.ttl()
+	overview := windowKey(s.overviewWindow())
+	var browsed []string
+	for key, e := range s.cache {
+		switch {
+		case now.Sub(e.at) >= ttl:
+			delete(s.cache, key)
+		case key != overview:
+			browsed = append(browsed, key)
+		}
+	}
+	if len(browsed) <= maxCachedWindows {
+		return
+	}
+	sort.Slice(browsed, func(i, j int) bool { return s.cache[browsed[i]].used.Before(s.cache[browsed[j]].used) })
+	for _, key := range browsed[:len(browsed)-maxCachedWindows] {
+		delete(s.cache, key)
+	}
+}
+
 // OverviewQuery is the window used for the dashboard and list views.
 func (s *Service) OverviewQuery(fresh bool) provider.Query {
 	s.mu.Lock()
-	cfg := s.cfg
-	s.mu.Unlock()
+	defer s.mu.Unlock()
+	q := s.overviewWindow()
+	q.Fresh = fresh
+	return q
+}
+
+// overviewWindow is OverviewQuery for callers that hold s.mu.
+func (s *Service) overviewWindow() provider.Query {
 	today := day(s.now())
 	return provider.Query{
-		From:  today.AddDate(0, 0, -cfg.DaysBack),
-		To:    today.AddDate(0, 0, cfg.DaysAhead),
-		Fresh: fresh,
+		From: today.AddDate(0, 0, -s.cfg.DaysBack),
+		To:   today.AddDate(0, 0, s.cfg.DaysAhead),
 	}
 }
 

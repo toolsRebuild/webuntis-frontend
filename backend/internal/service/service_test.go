@@ -107,6 +107,60 @@ func TestCancelledCallerDoesNotFailJoinedRequests(t *testing.T) {
 	}
 }
 
+func TestCacheIsBounded(t *testing.T) {
+	p := &countingProvider{name: "sample", room: "R1"}
+	svc, _ := setup(t, map[string]*countingProvider{"sample": p})
+	start := time.Date(2026, 10, 5, 8, 0, 0, 0, time.Local)
+	clock := start
+	svc.now = func() time.Time { return clock }
+	// load reports whether the provider had to be asked
+	load := func(q provider.Query) bool {
+		t.Helper()
+		clock = clock.Add(time.Second)
+		before := p.calls.Load()
+		if _, err := svc.Snapshot(context.Background(), q); err != nil {
+			t.Fatal(err)
+		}
+		return p.calls.Load() > before
+	}
+	week := func(i int) provider.Query {
+		from := start.AddDate(0, 0, 7*i)
+		return provider.Query{From: from, To: from.AddDate(0, 0, 6)}
+	}
+
+	load(svc.OverviewQuery(false))
+	for i := range maxCachedWindows {
+		load(week(i))
+	}
+	if load(week(0)) {
+		t.Error("week 0 was loaded again, want it cached")
+	}
+	load(week(maxCachedWindows)) // one too many: week 1 was not used for longest
+	if n := len(svc.cache); n != maxCachedWindows+1 {
+		t.Errorf("got %d windows, want %d and the overview", n, maxCachedWindows)
+	}
+	for _, c := range []struct {
+		name string
+		q    provider.Query
+		want bool
+	}{
+		{"overview", svc.OverviewQuery(false), false},
+		{"week 0", week(0), false},
+		{"week 2", week(2), false},
+		{"week 1", week(1), true},
+	} {
+		if got := load(c.q); got != c.want {
+			t.Errorf("%s: loaded again = %v, want %v", c.name, got, c.want)
+		}
+	}
+
+	clock = clock.Add(svc.ttl())
+	load(week(100))
+	if n := len(svc.cache); n != 1 {
+		t.Errorf("got %d windows after the others expired, want 1", n)
+	}
+}
+
 func TestRefreshDetectsChanges(t *testing.T) {
 	p := &countingProvider{name: "sample", room: "R1"}
 	svc, _ := setup(t, map[string]*countingProvider{"sample": p})
