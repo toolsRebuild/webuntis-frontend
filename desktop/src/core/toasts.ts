@@ -26,6 +26,11 @@ export class Toasts {
     return id;
   }
 
+  /** Changes the text of a message that is still shown. */
+  update(id: number, body: string): void {
+    this.list.update((l) => l.map((t) => (t.id === id ? { ...t, body } : t)));
+  }
+
   dismiss(id: number): void {
     this.list.update((l) => l.filter((t) => t.id !== id));
   }
