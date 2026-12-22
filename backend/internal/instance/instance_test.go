@@ -97,6 +97,22 @@ func TestACrashReleasesTheLock(t *testing.T) {
 	}
 }
 
+func TestForgetsThePageOfACrashedOne(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	hold(t, path)(true)
+	if info := read(path + ".lock"); info.Page == "" {
+		t.Fatal("the crashed one left nothing, so this tests nothing")
+	}
+	l, err := Acquire(path, 0, func(Info) bool { return false })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Release()
+	if info := read(path + ".lock"); info != (Info{}) {
+		t.Errorf("got %+v, want nothing before the new one tells its own", info)
+	}
+}
+
 func TestNoLockIsNotHeld(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "file")
 	if err := os.WriteFile(file, nil, 0o600); err != nil {

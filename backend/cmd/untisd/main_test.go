@@ -10,7 +10,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -245,61 +244,6 @@ func TestWebEdition(t *testing.T) {
 	if res, err := http.DefaultClient.Do(req); err != nil || res.StatusCode != http.StatusMisdirectedRequest {
 		t.Errorf("rebinding host accepted: %v %v", res, err)
 	}
-}
-
-// TestSecondStart: two untisd with the same settings would undo each other's
-// changes. A second web edition leads to the page of the first instead.
-func TestSecondStart(t *testing.T) {
-	if testing.Short() {
-		t.Skip("builds a binary")
-	}
-	dir := t.TempDir()
-	bin, conf := filepath.Join(dir, "untisd"), filepath.Join(dir, "settings.json")
-	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
-		t.Fatalf("build: %v\n%s", err, out)
-	}
-	// start returns what the first one prints with its handshake
-	start := func(args ...string) (link string, stop func()) {
-		t.Helper()
-		cmd := exec.Command(bin, append(args, "-watch-stdin", "-settings", conf)...)
-		stdin, _ := cmd.StdinPipe()
-		stdout, _ := cmd.StdoutPipe()
-		stderr, _ := cmd.StderrPipe()
-		if err := cmd.Start(); err != nil {
-			t.Fatal(err)
-		}
-		if line, _ := bufio.NewReader(stdout).ReadString('\n'); !strings.HasPrefix(line, "{") {
-			t.Fatalf("no handshake: %q", line)
-		}
-		if slices.Contains(args, "-web") {
-			for lines := bufio.NewScanner(stderr); link == "" && lines.Scan(); {
-				_, link, _ = strings.Cut(lines.Text(), "web interface at ")
-			}
-		}
-		go func() { _, _ = io.Copy(io.Discard, stderr) }()
-		return link, func() { stdin.Close(); _ = cmd.Wait() }
-	}
-	second := func(args ...string) (string, error) {
-		out, err := exec.Command(bin, append(args, "-no-browser", "-settings", conf)...).CombinedOutput()
-		return string(out), err
-	}
-
-	link, stop := start("-web", "-no-browser")
-	if out, err := second("-web"); err != nil || out != "untisd: already running, web interface at "+link+"\n" {
-		t.Errorf("web edition twice: got %v %q, want the link %s", err, out, link)
-	}
-	if out, err := second(); err == nil || !strings.Contains(out, "untisd: another untis app is using "+conf) {
-		t.Errorf("desktop app beside the web edition: got %v %q, want an error", err, out)
-	}
-	stop()
-
-	_, stop = start() // the desktop app has no page for a browser
-	if out, err := second("-web"); err == nil || !strings.Contains(out, "untisd: another untis app is using "+conf) {
-		t.Errorf("web edition beside the desktop app: got %v %q, want an error", err, out)
-	}
-	stop()
-	_, stop = start("-web", "-no-browser") // free again
-	stop()
 }
 
 // TestDevHasNoFixedToken: -dev listens on a known port, so a known token

@@ -131,12 +131,15 @@ func run() error {
 		}
 		path, open = p, settings.OpenOrReset
 	}
-	// One that is just ending gets the time to do so.
-	lock, err := instance.Acquire(path, instanceWait, func(running instance.Info) bool { return *web && running.Page != "" })
+	// One that is just ending gets the time to do so. It has no page any more.
+	lock, err := instance.Acquire(path, instanceWait, func(running instance.Info) bool { return running.Page != "" })
 	var held *instance.HeldError
 	if errors.As(err, &held) {
 		if *web && held.Page != "" {
 			return showRunning(held.Page, !*noBrowser)
+		}
+		if held.Page != "" { // closing its tab does not end it
+			return fmt.Errorf("the web edition is using %s, stop its untisd first", path)
 		}
 		return fmt.Errorf("another untis app is using %s, close it first", path)
 	}

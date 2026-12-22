@@ -37,6 +37,7 @@ func Acquire(path string, wait time.Duration, stop func(Info) bool) (*Lock, erro
 		return nil, err
 	}
 	name := path + ".lock"
+	var last Info
 	for end := time.Now().Add(wait); ; time.Sleep(50 * time.Millisecond) {
 		f, err := tryLock(name)
 		if err == nil {
@@ -46,9 +47,12 @@ func Acquire(path string, wait time.Duration, stop func(Info) bool) (*Lock, erro
 		if !errors.Is(err, errHeld) {
 			return nil, err
 		}
-		if info := read(name); stop(info) || time.Now().After(end) {
+		// Seen twice, so that it is not what one that crashed has left.
+		info := read(name)
+		if info == last && stop(info) || time.Now().After(end) {
 			return nil, &HeldError{info}
 		}
+		last = info
 	}
 }
 

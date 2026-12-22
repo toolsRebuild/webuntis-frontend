@@ -49,7 +49,7 @@ export async function announce(ctx: AppContext, changes: Change[], now = new Dat
   if (!list.length) return;
 
   const entries: Logged[] = list.map((change) => ({ at: event.at || now.toISOString(), change }));
-  ctx.settings.edit(HISTORY, { prepend: entries, keep: opt<number>(ctx, "historySize") });
+  ctx.settings.edit(HISTORY, { prepend: entries, keep: Math.floor(opt<number>(ctx, "historySize")) });
 
   const max = opt<number>(ctx, "maxSeparate");
   const texts = list.map((c) => describe(ctx.i18n, c, subjectName(ctx)));

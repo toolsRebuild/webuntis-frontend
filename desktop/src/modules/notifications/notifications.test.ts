@@ -117,6 +117,27 @@ describe("announce", () => {
     localStorage.clear();
   });
 
+  it("sends one desktop notification for an event that several tabs get", async () => {
+    const n = fakeNotifier();
+    setNotifier(n);
+    for (let tab = 0; tab < 2; tab++) {
+      const ctx = await testContext(snapshot(), [notifications], { notifications: { desktop: true } });
+      const off = setupModules(ctx);
+      ctx.bus.emit("changes", { list: [changes[0]], id: "9" });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      off();
+    }
+    expect(n.sent).toHaveLength(1);
+    localStorage.clear();
+  });
+
+  it("cuts a history size that is no whole number, which the backend refuses", async () => {
+    const ctx = await testContext(snapshot(), [notifications], { notifications: { historySize: 10.5 } });
+    await announce(ctx, [changes[0]]);
+    await ctx.settings.flush();
+    expect(vi.mocked(ctx.api.patchSettings).mock.calls[0][0]).toMatchObject({ state: { notifications: { history: { $edit: { keep: 10 } } } } });
+  });
+
   it("does not send without permission", async () => {
     const n = fakeNotifier(false);
     setNotifier(n);

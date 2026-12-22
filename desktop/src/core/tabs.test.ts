@@ -29,6 +29,12 @@ describe("claimEvent", () => {
     expect(request).toHaveBeenCalledTimes(2);
   });
 
+  it("notifies when the browser refuses the lock", async () => {
+    const request = () => Promise.reject(new DOMException("denied", "SecurityError"));
+    Object.defineProperty(navigator, "locks", { configurable: true, value: { request } });
+    expect(await claimEvent("7")).toBe(true);
+  });
+
   it("notifies rather too often when storage is blocked", async () => {
     vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
       throw new Error("blocked");

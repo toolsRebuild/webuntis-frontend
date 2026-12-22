@@ -268,9 +268,17 @@ fn spawn_backend(app: &tauri::AppHandle) -> Result<(Receiver<CommandEvent>, Comm
     command.spawn().map_err(|e| format!("could not start untisd: {e}"))
 }
 
-/// Brings the window to the front, for a user who starts the app again.
+/// Brings the window to the front, for a user who starts the app again. If the
+/// backend was given up, it tries again like the Retry button.
 fn show_window(app: &tauri::AppHandle) {
+    let failed = app.try_state::<Backend>().is_some_and(|b| matches!(*b.info.borrow(), Some(Err(_))));
+    if failed {
+        start_backend(app);
+    }
     for window in app.webview_windows().values() {
+        if failed {
+            let _ = window.reload();
+        }
         let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
@@ -306,6 +314,8 @@ pub fn run() {
 
     app.run(|handle, event| {
         if let RunEvent::Exit = event {
+            // Whoever starts the app while this one waits below wants a new one.
+            tauri_plugin_single_instance::destroy(handle);
             let state = handle.state::<Backend>();
             let sidecar = {
                 let mut process = state.process.lock().unwrap();
