@@ -295,6 +295,46 @@ func TestPairingUsesIDAndClasses(t *testing.T) {
 	}
 }
 
+// The lesson that replaces a cancelled one can look more like the old lesson
+// than the cancelled one does, whose teacher is struck out.
+func TestCancelledNextToItsReplacement(t *testing.T) {
+	pe := func(room string, teacher domain.Element) domain.Lesson {
+		l := lesson("2026-10-05", "08:00", "PE", "", room)
+		l.ID, l.Teachers = "planned", []domain.Element{teacher}
+		return l
+	}
+	old := pe("GYM1", domain.Element{Short: "AMB"})
+	gone := pe("GYM1", domain.Element{Short: "AMB", Status: "REMOVED"})
+	gone.Cancelled = true
+	for name, extra := range map[string]domain.Lesson{
+		"other teacher": pe("GYM1", domain.Element{Short: "BRO", Status: "ADDED", Replaces: "AMB"}),
+		"other room":    pe("GYM2", domain.Element{Short: "AMB"}),
+	} {
+		for _, cur := range [][]domain.Lesson{{gone, extra}, {extra, gone}} {
+			var got []string
+			for _, c := range Diff(snap("2026-10-05", "2026-10-09", old), snap("2026-10-05", "2026-10-09", cur...)) {
+				got = append(got, c.Kind)
+			}
+			if !slices.Contains(got, Cancelled) {
+				t.Errorf("%s: got %v, want %s among them", name, got, Cancelled)
+			}
+		}
+	}
+}
+
+func TestEachLessonIsPairedOnce(t *testing.T) {
+	pe := func(id, class, teacher, room string) domain.Lesson {
+		l := lesson("2026-10-05", "08:00", "PE", teacher, room)
+		l.ID, l.Classes = id, []domain.Element{{Short: class}}
+		return l
+	}
+	a, b := pe("1", "3A", "AMB", "GYM1"), pe("2", "3A", "BRO", "GYM2")
+	moved := pe("3", "3B", "AMB", "GYM1") // only the class of the first group changed
+	if got := Diff(snap("2026-10-05", "2026-10-09", a, b), snap("2026-10-05", "2026-10-09", moved, b)); len(got) != 0 {
+		t.Errorf("got %+v, want no changes", got)
+	}
+}
+
 func TestDroppedLessonsKeepTheirOrder(t *testing.T) {
 	var lessons []domain.Lesson
 	for _, subj := range []string{"RK", "ETH", "EV", "ISL"} {

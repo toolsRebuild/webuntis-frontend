@@ -158,10 +158,14 @@ func TestSubstitutionKeepsTheLessonID(t *testing.T) {
 	}
 	for _, sub := range []string{
 		`{"short":"BRO","replaces":"AMB"}`,
+		`{"short":"BRO","status":"ADDED","replaces":"AMB"}`,
 		`{"short":"AMB","status":"REMOVED"},{"short":"BRO","status":"ADDED"}`,
 	} {
 		if got := ids(sub, `{"short":"BRO"}`); !slices.Equal(got, planned) {
 			t.Errorf("%s: got IDs %v, want the planned ones %v", sub, got, planned)
 		}
+	}
+	if got := ids(`{"short":"AMB","status":"ADDED"}`, `{"short":"BRO","status":"ADDED"}`); got[0] == got[1] {
+		t.Errorf("got the same ID %s for two additional lessons", got[0])
 	}
 }

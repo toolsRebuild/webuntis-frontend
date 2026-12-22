@@ -5,6 +5,7 @@ import (
 	"crypto/sha1"
 	"encoding/hex"
 	"encoding/json"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -249,9 +250,13 @@ func firstShort(e []domain.Element) string {
 func lessonID(l *domain.Lesson) string {
 	parts := []string{l.Date, l.Start, l.End}
 	for _, group := range [][]domain.Element{l.Subjects, l.Classes, l.Teachers} {
+		// Without a word on whom it replaces, an added element stands next to
+		// the removed one. An additional lesson has only added ones.
+		added := func(e domain.Element) bool { return e.Status == "ADDED" && e.Replaces == "" }
+		planned := slices.ContainsFunc(group, func(e domain.Element) bool { return !added(e) })
 		for _, e := range group {
-			if e.Status == "ADDED" && e.Replaces == "" {
-				continue // the one it stands in for is listed as well, as REMOVED
+			if planned && added(e) {
+				continue
 			}
 			parts = append(parts, cmp.Or(e.Replaces, e.Short))
 		}

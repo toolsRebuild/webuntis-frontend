@@ -95,6 +95,9 @@ func diffLessons(inBoth func(string) bool, old, cur *domain.Snapshot) []Change {
 			c := Change{Date: l.Date, Start: l.Start, Subject: subject(l), Ref: l.ID}
 			if match[i] < 0 {
 				c.Kind = LessonAdded
+				if l.Cancelled && len(before[k]) > 0 {
+					c.Kind = Cancelled // its replacement at the same time took the old lesson
+				}
 				out = append(out, c)
 				continue
 			}
