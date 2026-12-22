@@ -951,6 +951,17 @@ func TestOpenerFailureIsReported(t *testing.T) {
 
 // --- order, noise and cleanup -------------------------------------------------
 
+func TestSequenceNumbersGrowAcrossRestarts(t *testing.T) {
+	before := New(Config{Version: "1.0.0"})
+	for range 100 { // the progress of a download
+		before.set(func(*Status) {})
+	}
+	time.Sleep(2 * time.Millisecond)
+	if after := New(Config{Version: "1.0.0"}); after.Status().Seq <= before.Status().Seq {
+		t.Errorf("got %d after a restart, want more than %d", after.Status().Seq, before.Status().Seq)
+	}
+}
+
 // The answer to "apply" and the events of the update travel separately
 // and can arrive in either order; the sequence number tells which is newer.
 func TestEveryChangeHasAHigherSequenceNumber(t *testing.T) {

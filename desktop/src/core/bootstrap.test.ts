@@ -67,6 +67,17 @@ describe("createApp", () => {
     vi.useRealTimers();
   });
 
+  it("asks for the state of the update when the backend is back", async () => {
+    const api = fakeApi(snapshot(), {});
+    let state: (connected: boolean) => void = () => {};
+    vi.mocked(api.events).mockImplementation((_, fn) => ((state = fn!), () => {}));
+    const ctx = await createApp(api, []);
+    const load = vi.spyOn(ctx.update, "load");
+    ctx.data.start();
+    state(true);
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
   it("loads what another window saved while this one was not connected", async () => {
     const api = fakeApi(snapshot(), { list: ["1"] });
     let state: (connected: boolean) => void = () => {};

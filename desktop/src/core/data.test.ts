@@ -54,6 +54,7 @@ describe("DataService", () => {
     expect(api.overview).toHaveBeenCalledTimes(2);
     expect(data.error.get()).toBeNull();
     expect(data.revision.get()).toBe(rev + 1);
+    expect(api.status).toHaveBeenCalledTimes(2);
   });
 
   it("caches windows until the next snapshot event", async () => {
