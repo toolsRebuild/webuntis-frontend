@@ -118,8 +118,8 @@ func (p *Provider) Snapshot(ctx context.Context, q provider.Query) (*domain.Snap
 }
 
 // Who runs `untis --who CODE`. The extra arguments belong here as well: an
-// option untis needs to reach WebUntis at all, such as --no-headless, would
-// otherwise only work for the snapshot.
+// option untis needs to reach WebUntis at all, such as --no-headless for some
+// logins with the Python version, would otherwise only work for the snapshot.
 func (p *Provider) Who(ctx context.Context, code string) ([]domain.Lookup, error) {
 	// With "=", a code that starts with a dash is not taken for an option.
 	args := append(p.commonArgs(), "--who="+code)
