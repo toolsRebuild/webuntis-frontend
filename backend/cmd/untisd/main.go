@@ -31,6 +31,7 @@ import (
 
 	"github.com/seesee010/webuntis-frontend/backend/internal/api"
 	"github.com/seesee010/webuntis-frontend/backend/internal/events"
+	"github.com/seesee010/webuntis-frontend/backend/internal/instance"
 	"github.com/seesee010/webuntis-frontend/backend/internal/provider"
 	"github.com/seesee010/webuntis-frontend/backend/internal/provider/cli"
 	"github.com/seesee010/webuntis-frontend/backend/internal/provider/sample"
@@ -121,13 +122,6 @@ func run() error {
 		return err
 	}
 
-	// Before the settings: opening them may move a broken file, which the
-	// user only hears about if the start succeeds.
-	ln, err := net.Listen("tcp", *addr)
-	if err != nil {
-		return err
-	}
-
 	path, open := *settingsPath, settings.Open
 	if path == "" {
 		p, err := settings.DefaultPath()
@@ -136,6 +130,27 @@ func run() error {
 		}
 		path, open = p, settings.OpenOrReset
 	}
+	// One that is just ending gets the time to do so.
+	lock, err := instance.Acquire(path, instanceWait, func(running instance.Info) bool { return *web && running.Page != "" })
+	var held *instance.HeldError
+	if errors.As(err, &held) {
+		if *web && held.Page != "" {
+			return showRunning(held.Page, !*noBrowser)
+		}
+		return fmt.Errorf("another untis app is using %s, close it first", path)
+	}
+	if err != nil {
+		log.Warn("cannot make sure that no other untisd uses the settings", "err", err)
+	}
+	defer lock.Release()
+
+	// Before the settings: opening them may move a broken file, which the
+	// user only hears about if the start succeeds.
+	ln, err := net.Listen("tcp", *addr)
+	if err != nil {
+		return err
+	}
+
 	store, err := open(path)
 	if err != nil {
 		return err
@@ -204,6 +219,9 @@ func run() error {
 		link := pageLink(fmt.Sprintf("http://127.0.0.1:%d/", ln.Addr().(*net.TCPAddr).Port), *token)
 		fmt.Fprintln(os.Stderr, "untisd: web interface at", link)
 		fmt.Fprintln(os.Stderr, "untisd: keep this address to yourself, it gives access to your data")
+		if err := lock.Tell(instance.Info{Page: link}); err != nil {
+			log.Warn("another start will not find this one", "err", err)
+		}
 		if !*noBrowser {
 			if closeLink, err = openLink(link); err != nil {
 				log.Warn("could not open the browser", "err", err)
@@ -229,7 +247,8 @@ func run() error {
 			return err
 		}
 	}
-	stop() // ends the refresh loop, the event streams and the requests
+	_ = lock.Tell(instance.Info{}) // the page is gone in a moment
+	stop()                         // ends the refresh loop, the event streams and the requests
 	grace := 3 * time.Second
 	if restarting {
 		grace = 500 * time.Millisecond // the open tab waits for the new version
@@ -243,9 +262,29 @@ func run() error {
 	// Close what is left and start the new version on the same address.
 	_ = srv.Close()
 	closeLink() // a successful reexec runs no deferred calls
+	lock.Release()
 	exe := updater.Install().Exe
 	log.Info("restarting into the updated version", "exe", exe)
 	return reexec(exe, []string{resumeAddrEnv + "=" + ln.Addr().String(), resumeTokenEnv + "=" + *token, resumeLinkedEnv + "=1"})
+}
+
+// instanceWait is a bit longer than an untisd needs to end.
+const instanceWait = 5 * time.Second
+
+// showRunning opens the page of the web edition that is running already. That
+// is what somebody wants who closed the tab and starts it again.
+func showRunning(page string, browser bool) error {
+	fmt.Fprintln(os.Stderr, "untisd: already running, web interface at", page)
+	if !browser {
+		return nil
+	}
+	closeLink, err := openLink(page)
+	defer closeLink()
+	if err != nil {
+		return fmt.Errorf("could not open the browser: %w", err)
+	}
+	time.Sleep(10 * time.Second) // until the browser has read the link
+	return nil
 }
 
 // withUI serves the API under /api/ and the embedded frontend elsewhere.
