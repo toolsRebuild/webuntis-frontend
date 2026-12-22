@@ -45,7 +45,7 @@ export async function confirmImport(ctx: AppContext, name: string, content: Sett
       h("p", null, h("strong", null, name)),
       summary,
       h("p", { class: "small muted" }, t("Your data source, notification history and done and read marks are not taken from the file.")),
-      misfits.length ? h("p", { class: "import-misfits small" }, t("Left out, because their value does not fit: {settings}", { settings: misfits.map(labelWithKey).join(", ") })) : null,
+      misfits.length ? h("p", { class: "import-misfits small" }, t("These go back to their default, because their value in the file does not fit: {settings}", { settings: misfits.map(labelWithKey).join(", ") })) : null,
       risky.length
         ? h(
             "div",

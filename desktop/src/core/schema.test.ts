@@ -53,11 +53,11 @@ describe("registerDefaults", () => {
       return Object.fromEntries(fields.map((f) => [f.key.slice(2), settings.get(f.key)]));
     };
     const defaults = { toggle: true, number: 5, select: "a", late: "a", text: "t", list: ["l"], map: {}, any: null, even: 2 };
-    expect(await read({ toggle: "no", number: "50", select: "c", late: 1, text: 5, list: "MATH", map: [], even: 3 })).toEqual(defaults);
+    expect(await read({ toggle: "no", number: "50", select: "c", late: "other", text: 5, list: "MATH", map: [], even: 3 })).toEqual(defaults);
     expect(await read({ list: ["MATH", 5], select: null, map: null })).toEqual(defaults);
 
     warn.mockClear();
-    const good = { toggle: false, number: 0, select: "b", late: "other", text: "", list: [], map: { k: 1 }, any: 7, even: 4 };
+    const good = { toggle: false, number: 0, select: "b", late: "b", text: "", list: [], map: { k: 1 }, any: 7, even: 4 };
     expect(await read(good)).toEqual(good);
     expect(warn).not.toHaveBeenCalled();
     warn.mockRestore();

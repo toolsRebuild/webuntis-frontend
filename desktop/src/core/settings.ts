@@ -1,4 +1,4 @@
-import type { ApiClient } from "./api/client";
+import { ApiError, type ApiClient } from "./api/client";
 import type { SettingsDocument } from "./api/types";
 import { Signal, type ReadSignal, type Unsubscribe } from "./reactive";
 
@@ -58,10 +58,20 @@ const typeOf = (v: unknown): string => (v === null ? "null" : Array.isArray(v) ?
 type Check = (value: unknown) => boolean;
 
 /**
+ * Whether the backend refused this very patch, for example because it is
+ * larger than the limit. Sending it again cannot work. Everything else may
+ * pass later: no answer at all, a restart, a full disk.
+ */
+const refused = (err: unknown): boolean => err instanceof ApiError && err.status === 400;
+
+const message = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+
+/**
  * Client-side view of the settings document stored by the backend.
  *
  * Writes are applied locally right away (so the UI reacts instantly) and
- * sent to the backend as merge patches, batched over a short delay.
+ * sent to the backend as merge patches, batched over a short delay. A batch
+ * that could not be saved is kept and sent again, before any newer one.
  * Defaults are registered by the settings schemas; get() falls back to
  * them for every missing value.
  *
@@ -74,13 +84,29 @@ export class SettingsStore {
   private readonly checks = new Map<Path, Check>();
   private readonly warned = new Set<Path>();
   private pending: SettingsDocument = {};
+  /** Batches that still have to be sent, oldest first. */
+  private unsent: SettingsDocument[] = [];
   private timer: ReturnType<typeof setTimeout> | undefined;
-  private flushing: Promise<void> = Promise.resolve();
+  private sending = false;
+  private sent: Promise<void> = Promise.resolve();
+  private retryDelay = 0;
+  private edits = 0;
+  /** Something changed elsewhere while own changes were waiting. */
+  private outdated = false;
+  private readonly failingSig = new Signal<string | null>(null);
+
+  /** Called for a change that the backend refused for good and that is lost. */
+  onRefused: ((reason: string) => void) | undefined;
 
   constructor(private readonly api: ApiClient) {}
 
   async load(): Promise<void> {
     this.doc.set(this.usable(await this.api.getSettings()));
+  }
+
+  /** Why the changes cannot be saved at the moment, or null. */
+  get failing(): ReadSignal<string | null> {
+    return this.failingSig;
   }
 
   /** The document without defaults and without values that do not fit. */
@@ -157,6 +183,7 @@ export class SettingsStore {
 
   /** Sets a value; undefined or null resets it to its default. */
   set(path: Path, value: unknown): void {
+    this.edits++;
     this.doc.set(setPath(this.doc.get(), path, value));
     this.pending = combinePatches(this.pending, patchFor(path, value ?? null));
     clearTimeout(this.timer);
@@ -167,14 +194,75 @@ export class SettingsStore {
     this.set(path, null);
   }
 
-  /** Sends pending changes to the backend. */
+  /**
+   * Sends pending changes to the backend. Resolves once nothing changed so
+   * far is left to send and rejects when a save fails; the changes are then
+   * kept and sent again later (see send()).
+   */
   flush(): Promise<void> {
     clearTimeout(this.timer);
-    const patch = this.pending;
-    this.pending = {};
-    if (Object.keys(patch).length === 0) return this.flushing;
-    this.flushing = this.flushing.then(() => this.api.patchSettings(patch).then(() => undefined));
-    return this.flushing;
+    if (Object.keys(this.pending).length > 0) {
+      this.unsent.push(this.pending);
+      this.pending = {};
+      this.retryDelay = 0; // the pause grows with the outage, not with every edit
+    }
+    if (!this.sending && this.unsent.length > 0) {
+      this.sending = true;
+      this.sent = this.send();
+      // The batch timer and the unload handler do not wait for the result.
+      this.sent.catch(() => undefined);
+    }
+    return this.sent;
+  }
+
+  /**
+   * For a page that goes away: sends everything at once, because nothing runs
+   * here any more when an answer arrives. The queue stays as it is, in case
+   * the page lives on (the back button can bring it back).
+   */
+  sendAll(): void {
+    clearTimeout(this.timer);
+    const waiting = this.sending ? this.unsent.slice(1) : this.unsent; // the first one is on its way
+    for (const patch of [...waiting, this.pending]) {
+      if (Object.keys(patch).length > 0) this.api.patchSettings(patch).catch(() => undefined);
+    }
+    this.timer = setTimeout(() => void this.flush(), 250);
+  }
+
+  /**
+   * Sends the waiting batches one after the other, in the order they were
+   * made. One that fails stays at the front and is sent again after a growing
+   * pause, so a failed save neither loses a change nor lets an older value of
+   * this window overwrite a newer one. Batches stay separate because merging
+   * two patches is not always the same as applying both.
+   */
+  private async send(): Promise<void> {
+    try {
+      for (let patch = this.unsent[0]; patch; patch = this.unsent[0]) {
+        try {
+          await this.api.patchSettings(patch);
+        } catch (err) {
+          if (!refused(err)) {
+            // A change made during this attempt has not been tried yet.
+            if (Object.keys(this.pending).length > 0) this.retryDelay = 0;
+            this.retryDelay = Math.min(Math.max(this.retryDelay * 2, 2_000), 60_000);
+            clearTimeout(this.timer);
+            this.timer = setTimeout(() => void this.flush(), this.retryDelay);
+            this.failingSig.set(message(err));
+            throw err;
+          }
+          // It would hold back every later batch. Show what is really stored.
+          this.outdated = true;
+          this.onRefused?.(message(err));
+        }
+        this.unsent.shift();
+        this.retryDelay = 0;
+      }
+      this.failingSig.set(null);
+    } finally {
+      this.sending = false;
+    }
+    if (this.outdated) void this.reload().catch(() => undefined); // the next event tries again
   }
 
   async replace(doc: SettingsDocument): Promise<void> {
@@ -187,8 +275,21 @@ export class SettingsStore {
     this.doc.set(await this.api.resetSettings());
   }
 
-  /** Reloads after a change made elsewhere (e.g. another window). */
+  /**
+   * Reloads after a change made elsewhere (e.g. another window). While own
+   * changes wait to be sent it would hide them, so it waits for them.
+   */
   async reload(): Promise<void> {
-    if (Object.keys(this.pending).length === 0) await this.load();
+    this.outdated = true;
+    if (this.unsaved()) return;
+    const edits = this.edits;
+    const doc = await this.api.getSettings();
+    if (edits !== this.edits) return this.reload(); // changed in the meantime
+    this.outdated = false;
+    this.doc.set(this.usable(doc));
+  }
+
+  private unsaved(): boolean {
+    return Object.keys(this.pending).length > 0 || this.unsent.length > 0;
   }
 }

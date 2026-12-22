@@ -105,10 +105,15 @@ func BackendFrom(doc Document) Backend {
 // onlyTexts reports whether the extra arguments are all texts. Decoding leaves
 // an empty one for anything else.
 func onlyTexts(doc Document) bool {
-	backend, _ := doc["backend"].(map[string]any)
-	cli, _ := backend["cli"].(map[string]any)
-	args, _ := cli["extraArgs"].([]any)
-	return !slices.ContainsFunc(args, func(v any) bool { _, ok := v.(string); return !ok })
+	var raw struct { // decoded like Backend, which takes names in any case
+		CLI struct {
+			ExtraArgs []any `json:"extraArgs"`
+		} `json:"cli"`
+	}
+	if data, err := json.Marshal(doc["backend"]); err == nil {
+		_ = json.Unmarshal(data, &raw)
+	}
+	return !slices.ContainsFunc(raw.CLI.ExtraArgs, func(v any) bool { _, ok := v.(string); return !ok })
 }
 
 // UpdateCheck reports whether the app may ask for newer releases on its

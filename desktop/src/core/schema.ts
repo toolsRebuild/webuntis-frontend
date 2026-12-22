@@ -82,15 +82,14 @@ export function collectSections(ctx: AppContext): SettingsSection[] {
 }
 
 /** The check for a stored value that the type of the default does not cover. */
-function checkOf(f: Field): ((value: unknown) => boolean) | undefined {
+function checkOf(f: Field, ctx: AppContext): ((value: unknown) => boolean) | undefined {
   switch (f.type) {
     case "list":
       return (v) => Array.isArray(v) && v.every((x) => typeof x === "string");
     case "select":
     case "segmented": {
       const { options } = f;
-      // Options that depend on the app are not known before it runs.
-      return (v) => typeof v === "string" && (typeof options === "function" || options.some((o) => o.value === v));
+      return (v) => (typeof options === "function" ? options(ctx) : options).some((o) => o.value === v);
     }
     case "custom":
       return f.check;
@@ -107,7 +106,7 @@ export function registerDefaults(ctx: AppContext): void {
     for (const f of s.fields) {
       if (seen.has(f.key)) throw new Error(`setting "${f.key}" declared twice`);
       seen.add(f.key);
-      ctx.settings.registerDefault(f.key, f.default, checkOf(f));
+      ctx.settings.registerDefault(f.key, f.default, checkOf(f, ctx));
     }
   }
 }

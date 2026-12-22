@@ -258,8 +258,12 @@ func TestBackendKeepsEveryTransport(t *testing.T) {
 			t.Errorf("%s: got %+v", tr, b.CLI)
 		}
 	}
+	doc := Document{"backend": map[string]any{"cli": map[string]any{"ExtraArgs": []any{"--long", 5}}}}
+	if b := BackendFrom(doc); len(b.CLI.ExtraArgs) != 0 {
+		t.Errorf("another spelling: got %q, want none", b.CLI.ExtraArgs)
+	}
 	// null is not set, and the page gets a list
-	doc := Document{"backend": map[string]any{"cli": map[string]any{"extraArgs": nil}}}
+	doc = Document{"backend": map[string]any{"cli": map[string]any{"extraArgs": nil}}}
 	if b := BackendFrom(doc); b.CLI.ExtraArgs == nil {
 		t.Error("got no list for the extra arguments")
 	}

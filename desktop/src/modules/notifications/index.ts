@@ -33,7 +33,7 @@ function logged(ctx: AppContext): Logged[] {
   return ctx.settings.get<(Partial<Logged> | null)[]>(HISTORY, []).filter((x): x is Logged => {
     const c = x?.change;
     const texts: unknown[] = [c?.subject, c?.date, c?.start, c?.detail];
-    return changeKinds.some((k) => k.kind === c?.kind) && texts.every((v) => v === undefined || typeof v === "string");
+    return changeKinds.some((k) => k.kind === c?.kind) && texts.every((v) => v == null || typeof v === "string");
   });
 }
 

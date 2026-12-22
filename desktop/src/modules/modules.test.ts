@@ -68,6 +68,7 @@ describe("settings of a wrong type", () => {
 describe("misfits", () => {
   it("name a group that is no object", async () => {
     const ctx = await testContext(snapshot(), modules);
+    expect(ctx.settings.misfits({ ui: { startPage: "/nowhere" } })).toEqual(["ui.startPage"]);
     expect(ctx.settings.misfits({ filters: "MATH", ui: { theme: "dark" }, backend: { cli: null } }).sort()).toEqual(["filters", "ui.theme"]);
   });
 });
