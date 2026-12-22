@@ -272,6 +272,26 @@ describe("SettingsStore", () => {
     await vi.waitFor(() => expect(s.document.get()).toEqual({ a: 1, b: 2 }));
   });
 
+  it("sends everything at once when the page goes away, and goes on if it does not", async () => {
+    const { api, patches } = fakeApi({});
+    let answer!: () => void;
+    vi.mocked(api.patchSettings).mockImplementationOnce(() => new Promise((resolve) => (answer = () => resolve({}))));
+    const s = new SettingsStore(api);
+    await s.load();
+    s.set("a", 1);
+    const saving = s.flush();
+    s.set("b", 2);
+    void s.flush(); // waits for the answer to a
+    s.set("c", 3);
+    s.sendAll();
+    expect(patches).toEqual([{ b: 2 }, { c: 3 }]);
+    s.set("d", 4);
+    answer();
+    await saving;
+    await s.flush();
+    expect(patches.at(-1)).toEqual({ c: 3, d: 4 });
+  });
+
   it("tries again soon when something changes during a failing attempt", async () => {
     vi.useFakeTimers();
     const { api } = fakeApi({});

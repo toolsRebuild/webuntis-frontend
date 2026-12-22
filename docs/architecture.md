@@ -92,7 +92,8 @@ shell gives up, and the start screen shows a Retry button (`retry_backend`
 command).
 
 `-dev` fixes port 47800 for browser development and prints a link with the
-token; `-watch-stdin` stops the backend when the shell's pipe closes.
+token; `-watch-stdin` stops the backend when the shell's pipe closes, which
+is also how the shell stops it on exit.
 
 Whoever has the token can change `backend.cli.binary` and thereby run any
 program as the user, and every user of the machine can connect to
@@ -177,6 +178,7 @@ the loopback interface.
 | `module.ts` | `ModuleDef` and the registry |
 | `schema.ts` | declarative settings fields |
 | `settings.ts` | settings store: instant local writes, batched merge patches (kept and sent again when a save fails), defaults |
+| `save-on-close.ts` | sends the last changes when the tab or the window is closed |
 | `data.ts` | overview snapshot, on-demand windows, live updates |
 | `update.ts` | the updater's state for the update button and the status page |
 | `display.ts` | names, subject overrides, colours and filters — every view uses it |

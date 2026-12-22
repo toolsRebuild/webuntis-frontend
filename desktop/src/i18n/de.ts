@@ -92,6 +92,7 @@ export const de: Dictionary = {
   // --- timetable -----------------------------------------------------------
   "Could not load the timetable: {error}": "Der Stundenplan konnte nicht geladen werden: {error}",
   "No lessons in this period.": "Keine Stunden in diesem Zeitraum.",
+  "All lessons are outside of the periods shown.": "Der gesamte Unterricht liegt außerhalb der angezeigten Stunden.",
   "Default view": "Standardansicht",
   "Weekends": "Wochenenden",
   "Auto shows Saturday and Sunday only when there are lessons.": "Auto zeigt Samstag und Sonntag nur, wenn dort Unterricht ist.",
@@ -107,7 +108,8 @@ export const de: Dictionary = {
   "Break height": "Pausenhöhe",
   "First period shown": "Erste angezeigte Stunde",
   "Last period shown": "Letzte angezeigte Stunde",
-  "0 shows all.": "0 zeigt alle.",
+  "Lessons before it are hidden. 0 shows all.": "Stunden davor werden ausgeblendet. 0 zeigt alle.",
+  "Lessons after it are hidden. 0 shows all.": "Stunden danach werden ausgeblendet. 0 zeigt alle.",
   "Pixels per minute": "Pixel pro Minute",
   "Period numbers": "Stundennummern",
   "Period times": "Stundenzeiten",

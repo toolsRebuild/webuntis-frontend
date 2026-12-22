@@ -8,7 +8,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::future::Future;
-use std::sync::Mutex;
+use std::sync::{mpsc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{Manager, RunEvent, State};
 use tauri_plugin_shell::process::{CommandChild, CommandEvent};
@@ -72,8 +72,26 @@ fn restart_delay(crashes: &mut Vec<Instant>, now: Instant) -> Option<Duration> {
     (crashes.len() <= MAX_CRASHES).then(|| Duration::from_millis(250) * 2u32.pow(crashes.len() as u32))
 }
 
+/// The running backend.
+struct Sidecar {
+    child: CommandChild,
+    /// Disconnects when the process has ended.
+    ended: mpsc::Receiver<()>,
+}
+
+impl Sidecar {
+    /// Ends the backend by closing its stdin. Killing it could cut off a save
+    /// and would leave a running `untis` and its browser behind.
+    fn stop(self) {
+        drop(self.child);
+        // It ends without us as well. Waiting only keeps a restart of the app
+        // from meeting the old one. It gives open requests up to 3 seconds.
+        let _ = self.ended.recv_timeout(Duration::from_secs(4));
+    }
+}
+
 /// Shared state: the handshake, None while the backend is starting, and the
-/// running child.
+/// running backend.
 struct Backend {
     info: watch::Sender<Option<Handshake>>,
     process: Mutex<Process>,
@@ -81,7 +99,7 @@ struct Backend {
 
 #[derive(Default)]
 struct Process {
-    child: Option<CommandChild>,
+    sidecar: Option<Sidecar>,
     /// Whether `supervise` runs.
     supervised: bool,
     /// The app is closing, so nothing may start any more.
@@ -208,6 +226,7 @@ enum Exit {
 /// Runs the backend once and publishes its handshake.
 async fn run_backend(app: &tauri::AppHandle, start: Start) -> Exit {
     let state = app.state::<Backend>();
+    let (_running, ended) = mpsc::channel::<()>(); // dropped when this run is over
     let mut events = {
         let mut process = state.process.lock().unwrap();
         if process.closing {
@@ -215,7 +234,7 @@ async fn run_backend(app: &tauri::AppHandle, start: Start) -> Exit {
         }
         match spawn_backend(app, &start) {
             Ok((events, child)) => {
-                process.child = Some(child);
+                process.sidecar = Some(Sidecar { child, ended });
                 events
             }
             Err(err) => return Exit::Early(err),
@@ -240,8 +259,8 @@ async fn run_backend(app: &tauri::AppHandle, start: Start) -> Exit {
                     }
                     Some(Err(err)) => {
                         // Not our backend, or a broken one.
-                        if let Some(child) = state.process.lock().unwrap().child.take() {
-                            let _ = child.kill();
+                        if let Some(sidecar) = state.process.lock().unwrap().sidecar.take() {
+                            let _ = sidecar.child.kill();
                         }
                         return Exit::Early(err);
                     }
@@ -264,7 +283,7 @@ async fn run_backend(app: &tauri::AppHandle, start: Start) -> Exit {
     }
 
     let mut process = state.process.lock().unwrap();
-    process.child = None;
+    process.sidecar = None;
     match info {
         _ if process.closing => Exit::Closing,
         Some(info) => {
@@ -309,10 +328,13 @@ pub fn run() {
     app.run(|handle, event| {
         if let RunEvent::Exit = event {
             let state = handle.state::<Backend>();
-            let mut process = state.process.lock().unwrap();
-            process.closing = true;
-            if let Some(child) = process.child.take() {
-                let _ = child.kill();
+            let sidecar = {
+                let mut process = state.process.lock().unwrap();
+                process.closing = true;
+                process.sidecar.take()
+            }; // unlocked again: the end of the run needs the lock too
+            if let Some(sidecar) = sidecar {
+                sidecar.stop();
             }
         }
     });

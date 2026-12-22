@@ -171,6 +171,20 @@ export class SettingsStore {
   }
 
   /**
+   * For a page that goes away: sends everything at once, because nothing runs
+   * here any more when an answer arrives. The queue stays as it is, in case
+   * the page lives on (the back button can bring it back).
+   */
+  sendAll(): void {
+    clearTimeout(this.timer);
+    const waiting = this.sending ? this.unsent.slice(1) : this.unsent; // the first one is on its way
+    for (const patch of [...waiting, this.pending]) {
+      if (Object.keys(patch).length > 0) this.api.patchSettings(patch).catch(() => undefined);
+    }
+    this.timer = setTimeout(() => void this.flush(), 250);
+  }
+
+  /**
    * Sends the waiting batches one after the other, in the order they were
    * made. One that fails stays at the front and is sent again after a growing
    * pause, so a failed save neither loses a change nor lets an older value of
