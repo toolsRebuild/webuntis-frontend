@@ -85,8 +85,11 @@ On start `untisd` prints `{"port", "token", "version"}` as its first
 line. The Tauri shell reads it and passes it to the frontend
 (`backend_info` command). When `untisd` crashes, the shell starts it again
 with the same address and token, so that the open page goes on by itself.
-After more than five crashes in five minutes it gives up, and the start
-screen shows a Retry button (`retry_backend` command).
+After a pause of more than three seconds it gets new ones and the page is
+loaded again: the page keeps trying the old address, where another program
+could wait for the token. After more than five crashes in five minutes the
+shell gives up, and the start screen shows a Retry button (`retry_backend`
+command).
 
 `-dev` fixes port 47800 for browser development and prints a link with the
 token; `-watch-stdin` stops the backend when the shell's pipe closes.

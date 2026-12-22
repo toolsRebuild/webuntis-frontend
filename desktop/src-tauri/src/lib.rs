@@ -3,9 +3,11 @@
 //! The shell is deliberately thin: it starts the Go backend (`untisd`)
 //! as a sidecar, reads the connection line the backend prints on start
 //! and hands it to the frontend through the `backend_info` command. If the
-//! backend crashes, the shell starts it again. All application logic lives in the backend and the TypeScript frontend.
+//! backend crashes, the shell starts it again. All application logic lives
+//! in the backend and the TypeScript frontend.
 
 use serde::{Deserialize, Serialize};
+use std::future::Future;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::{Manager, RunEvent, State};
@@ -35,9 +37,12 @@ fn parse_handshake(buf: &str) -> Option<Handshake> {
 }
 
 /// Adds a piece of stderr to the reason `untisd` may give for exiting: its
-/// last line that starts with "untisd: ". Log lines look different.
+/// last line that starts with "untisd: ", or the first one of a Go panic. Log
+/// lines look different.
 fn note_reason(reason: &mut Option<String>, stderr: &str) {
-    if let Some(line) = stderr.lines().rev().find_map(|l| l.trim().strip_prefix("untisd: ")) {
+    let is_panic = |l: &str| l.starts_with("panic: ") || l.starts_with("fatal error: ");
+    let line = stderr.lines().rev().find_map(|l| l.trim().strip_prefix("untisd: ").or(is_panic(l).then_some(l)));
+    if let Some(line) = line {
         *reason = Some(line.to_string());
     }
 }
@@ -54,6 +59,11 @@ fn exited_early(code: Option<i32>, reason: Option<String>) -> String {
 /// [`CRASH_WINDOW`]: it would crash again, and each start asks WebUntis.
 const MAX_CRASHES: usize = 5;
 const CRASH_WINDOW: Duration = Duration::from_secs(5 * 60);
+
+/// After a longer pause than this the backend gets a new address and token. The
+/// page keeps trying the old address and sends its token there, so another
+/// program that takes the port meanwhile would get to know it.
+const MAX_RESUME: Duration = Duration::from_secs(3);
 
 /// How long to wait before the next start after these crashes (the last one
 /// included), or None to give up. Forgets those that are too long ago.
@@ -118,7 +128,8 @@ fn start_backend(app: &tauri::AppHandle) {
     state.info.send_replace(None);
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        if let Some(err) = supervise(&app).await {
+        let run = |start| run_backend(&app, start);
+        if let Some(err) = supervise(run, || reload_page(&app)).await {
             eprintln!("{err}");
             let state = app.state::<Backend>();
             // In this order: a retry must not be overwritten by the error.
@@ -128,38 +139,48 @@ fn start_backend(app: &tauri::AppHandle) {
     });
 }
 
-/// Runs the backend until it cannot be started or crashes too often, and
-/// returns why. None when the app is closing.
-async fn supervise(app: &tauri::AppHandle) -> Option<String> {
+/// How to start the backend.
+#[derive(Clone, Debug)]
+enum Start {
+    First,
+    /// At the address and with the token that the open page knows. It goes on
+    /// by itself as soon as the backend is back.
+    Resume(BackendInfo),
+    /// At a new address. The open page has to be loaded again.
+    Moved,
+}
+
+/// Runs the backend with `run` until it cannot be started or crashes too
+/// often, and returns why. None when the app is closing. `reload` loads the
+/// open page again, which then shows the start screen with the error.
+async fn supervise<F: Future<Output = Exit>>(run: impl Fn(Start) -> F, reload: impl Fn()) -> Option<String> {
     let mut crashes = Vec::new();
-    let mut last: Option<BackendInfo> = None;
+    let mut start = Start::First;
     loop {
-        // The open page knows the old address and token. With the same ones it
-        // goes on by itself as soon as the backend is back.
-        let exit = match run_backend(app, last.as_ref(), false).await {
-            Exit::Early(err) if last.is_some() => {
-                eprintln!("{err}; trying another address");
-                run_backend(app, None, true).await
-            }
-            exit => exit,
-        };
+        let mut exit = run(start.clone()).await;
+        if let (Start::Resume(_), Exit::Early(err)) = (&start, &exit) {
+            eprintln!("{err}; trying another address");
+            exit = run(Start::Moved).await;
+        }
         match exit {
             Exit::Closing => return None,
             Exit::Early(err) => {
-                if last.is_some() {
-                    reload_page(app); // to the start screen, which shows the error
+                if !matches!(start, Start::First) {
+                    reload();
                 }
                 return Some(err);
             }
-            Exit::Crashed(info) => {
-                last = Some(info);
-                app.state::<Backend>().info.send_replace(None);
+            Exit::Crashed(info, reason) => {
                 let now = Instant::now();
                 crashes.push(now);
                 let Some(delay) = restart_delay(&mut crashes, now) else {
-                    reload_page(app);
-                    return Some("untisd keeps stopping, see the log of the app".into());
+                    reload();
+                    return Some(match reason {
+                        Some(reason) => format!("untisd keeps stopping: {reason}"),
+                        None => "untisd keeps stopping".into(),
+                    });
                 };
+                start = if delay < MAX_RESUME { Start::Resume(info) } else { Start::Moved };
                 tokio::time::sleep(delay).await;
             }
         }
@@ -178,22 +199,21 @@ fn reload_page(app: &tauri::AppHandle) {
 enum Exit {
     /// Before its handshake, with the reason. It would do so again.
     Early(String),
-    /// After it was ready.
-    Crashed(BackendInfo),
+    /// After it was ready, with the reason if it gave one.
+    Crashed(BackendInfo, Option<String>),
     /// Together with the app.
     Closing,
 }
 
-/// Runs the backend once, at the address and with the token of `resume` if
-/// there is one, and publishes its handshake.
-async fn run_backend(app: &tauri::AppHandle, resume: Option<&BackendInfo>, reload: bool) -> Exit {
+/// Runs the backend once and publishes its handshake.
+async fn run_backend(app: &tauri::AppHandle, start: Start) -> Exit {
     let state = app.state::<Backend>();
     let mut events = {
         let mut process = state.process.lock().unwrap();
         if process.closing {
             return Exit::Closing;
         }
-        match spawn_backend(app, resume) {
+        match spawn_backend(app, &start) {
             Ok((events, child)) => {
                 process.child = Some(child);
                 events
@@ -214,7 +234,7 @@ async fn run_backend(app: &tauri::AppHandle, resume: Option<&BackendInfo>, reloa
                     Some(Ok(parsed)) => {
                         info = Some(parsed.clone());
                         state.info.send_replace(Some(Ok(parsed)));
-                        if reload {
+                        if let Start::Moved = start {
                             reload_page(app);
                         }
                     }
@@ -247,12 +267,15 @@ async fn run_backend(app: &tauri::AppHandle, resume: Option<&BackendInfo>, reloa
     process.child = None;
     match info {
         _ if process.closing => Exit::Closing,
-        Some(info) => Exit::Crashed(info),
+        Some(info) => {
+            state.info.send_replace(None); // whoever asks waits for the next start
+            Exit::Crashed(info, reason)
+        }
         None => Exit::Early(exited_early(code, reason)),
     }
 }
 
-fn spawn_backend(app: &tauri::AppHandle, resume: Option<&BackendInfo>) -> Result<(Receiver<CommandEvent>, CommandChild), String> {
+fn spawn_backend(app: &tauri::AppHandle, start: &Start) -> Result<(Receiver<CommandEvent>, CommandChild), String> {
     let mut command = app
         .shell()
         .sidecar("untisd")
@@ -260,7 +283,7 @@ fn spawn_backend(app: &tauri::AppHandle, resume: Option<&BackendInfo>) -> Result
         // The backend exits when our end of its stdin closes, so it never
         // outlives the shell, even if the shell is killed.
         .args(["--watch-stdin"]);
-    if let Some(info) = resume {
+    if let Start::Resume(info) = start {
         // Not as arguments, which other users of the machine can read.
         command = command
             .env("UNTISD_RESUME_ADDR", format!("127.0.0.1:{}", info.port))
@@ -298,6 +321,7 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::{Cell, RefCell};
 
     #[test]
     fn waits_for_a_full_line() {
@@ -322,6 +346,65 @@ mod tests {
         note_reason(&mut reason, "untisd: open /c/settings.json: permission denied\n");
         note_reason(&mut reason, "\n");
         assert_eq!(exited_early(Some(1), reason), "untisd exited early: open /c/settings.json: permission denied");
+
+        let mut reason = None;
+        note_reason(&mut reason, "panic: runtime error: index out of range\n\ngoroutine 1 [running]:\nmain.main()\n");
+        assert_eq!(reason.as_deref(), Some("panic: runtime error: index out of range"));
+    }
+
+    fn crash(port: u16, reason: Option<&str>) -> Exit {
+        let info = BackendInfo { port, token: format!("token {port}"), version: "dev".into() };
+        Exit::Crashed(info, reason.map(Into::into))
+    }
+
+    /// Lets `supervise` run with these ends. Returns how it started the backend
+    /// each time, how often it loaded the page again, and its result.
+    fn supervised(exits: Vec<Exit>) -> (Vec<String>, usize, Option<String>) {
+        let exits = RefCell::new(exits.into_iter());
+        let starts = RefCell::new(Vec::new());
+        let reloads = Cell::new(0);
+        let run = |start| {
+            starts.borrow_mut().push(match start {
+                Start::Resume(info) => format!("{} with {}", info.port, info.token),
+                other => format!("{other:?}"),
+            });
+            std::future::ready(exits.borrow_mut().next().expect("one start too many"))
+        };
+        // the clock runs ahead when everything waits
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_time().start_paused(true).build().unwrap();
+        let result = runtime.block_on(supervise(run, || reloads.set(reloads.get() + 1)));
+        assert!(exits.borrow_mut().next().is_none(), "one start is missing");
+        (starts.into_inner(), reloads.get(), result)
+    }
+
+    #[test]
+    fn goes_on_where_it_crashed() {
+        let got = supervised(vec![crash(1, None), Exit::Closing]);
+        assert_eq!(got, (vec!["First".into(), "1 with token 1".into()], 0, None));
+    }
+
+    #[test]
+    fn moves_when_the_address_is_taken() {
+        let got = supervised(vec![crash(1, None), Exit::Early("address in use".into()), crash(2, None), Exit::Closing]);
+        let starts = ["First", "1 with token 1", "Moved", "2 with token 2"].map(String::from).to_vec();
+        assert_eq!(got, (starts, 0, None));
+    }
+
+    #[test]
+    fn gives_up_after_many_crashes_and_says_why() {
+        let crashes = (1..=6).map(|port| crash(port, Some("too many open files"))).collect();
+        let (starts, reloads, result) = supervised(crashes);
+        // nobody else gets the token during the long pauses
+        assert_eq!(starts, ["First", "1 with token 1", "2 with token 2", "3 with token 3", "Moved", "Moved"]);
+        assert_eq!((reloads, result.as_deref()), (1, Some("untisd keeps stopping: too many open files")));
+    }
+
+    #[test]
+    fn shows_why_it_does_not_start() {
+        let early = || Exit::Early("no settings".into());
+        assert_eq!(supervised(vec![early()]), (vec!["First".into()], 0, Some("no settings".into())));
+        let (starts, reloads, result) = supervised(vec![crash(1, None), early(), early()]);
+        assert_eq!((starts.len(), reloads, result.as_deref()), (3, 1, Some("no settings")));
     }
 
     #[test]
