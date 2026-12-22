@@ -57,9 +57,6 @@ type Provider struct {
 	cfg Config
 	run Runner
 	now func() time.Time
-	// turn holds one call of the built-in untis at a time. The library does the
-	// same, but there the wait would count towards the timeout.
-	turn chan struct{}
 }
 
 // New creates a CLI provider. A nil runner uses the built-in untis for an
@@ -74,7 +71,7 @@ func New(cfg Config, run Runner) *Provider {
 	if cfg.Timeout <= 0 {
 		cfg.Timeout = 2 * time.Minute
 	}
-	return &Provider{cfg: cfg, run: run, now: time.Now, turn: make(chan struct{}, 1)}
+	return &Provider{cfg: cfg, run: run, now: time.Now}
 }
 
 func (p *Provider) Name() string { return "cli" }
@@ -144,12 +141,11 @@ func (p *Provider) Version(ctx context.Context) (string, error) {
 
 func (p *Provider) exec(ctx context.Context, args []string) (Result, error) {
 	if p.cfg.Binary == "" {
-		select {
-		case p.turn <- struct{}{}:
-			defer func() { <-p.turn }()
-		case <-ctx.Done():
-			return Result{}, &provider.Error{Kind: provider.KindCancelled, Msg: "the call of untis was cancelled", Err: ctx.Err()}
+		done, err := waitForBuiltin(ctx)
+		if err != nil {
+			return Result{}, err
 		}
+		defer done()
 	}
 	ctx, cancel := context.WithTimeout(ctx, p.cfg.Timeout)
 	defer cancel()

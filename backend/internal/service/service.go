@@ -65,7 +65,7 @@ type Service struct {
 	mu          sync.Mutex
 	cfg         settings.Backend
 	prov        provider.Provider
-	gen         int // bumped whenever the provider changes; stale results are dropped
+	switchSeq   int // the last call of the data source before the current one
 	cache       map[string]cacheEntry
 	inflight    map[string]*call
 	seq         int // number of the last call
@@ -75,6 +75,7 @@ type Service struct {
 	lastRefresh time.Time
 	nextRefresh time.Time
 	lastErr     *ErrorInfo
+	lastErrSeq  int // number of the call that failed
 	kick        chan struct{}
 }
 
@@ -108,7 +109,7 @@ func (s *Service) onSettings(doc settings.Document) {
 	s.cfg = cfg
 	if providerChanged {
 		s.prov = s.factory(cfg)
-		s.gen++
+		s.switchSeq = s.seq
 		s.cache = map[string]cacheEntry{}
 		s.inflight = map[string]*call{} // nobody may join a call of the old provider
 		s.overview, s.overviewSeq, s.overviewKey = nil, 0, ""
@@ -165,8 +166,21 @@ func (s *Service) Snapshot(ctx context.Context, q provider.Query) (*domain.Snaps
 }
 
 // load is Snapshot that also returns the number of the call that loaded the
-// data.
+// data. It starts over when the data source changes meanwhile: nobody wants the
+// data of the old one.
 func (s *Service) load(ctx context.Context, q provider.Query) (*domain.Snapshot, int, error) {
+	for {
+		snap, seq, err := s.loadOnce(ctx, q)
+		s.mu.Lock()
+		switched := seq <= s.switchSeq
+		s.mu.Unlock()
+		if !switched || ctx.Err() != nil {
+			return snap, seq, err
+		}
+	}
+}
+
+func (s *Service) loadOnce(ctx context.Context, q provider.Query) (*domain.Snapshot, int, error) {
 	key := windowKey(q)
 	freshKey := key + "|fresh"
 
@@ -195,7 +209,7 @@ func (s *Service) load(ctx context.Context, q provider.Query) (*domain.Snapshot,
 	s.seq++
 	c = &call{done: make(chan struct{}), seq: s.seq}
 	s.inflight[flight] = c
-	prov, gen := s.prov, s.gen
+	prov := s.prov
 	s.mu.Unlock()
 
 	// The call is shared, so it must not die with one caller: an HTTP request
@@ -206,7 +220,7 @@ func (s *Service) load(ctx context.Context, q provider.Query) (*domain.Snapshot,
 	c.snap, c.err = prov.Snapshot(context.WithoutCancel(ctx), q)
 
 	s.mu.Lock()
-	if gen == s.gen {
+	if c.seq > s.switchSeq {
 		delete(s.inflight, flight)
 		if e, ok := s.cache[key]; ok && e.seq > c.seq {
 			// "Refresh now" overtook this call, so its answer is the newer one.
@@ -246,28 +260,27 @@ func (s *Service) Overview(ctx context.Context, fresh bool) (*domain.Snapshot, e
 // publishes the result. It is what the background loop and the
 // "refresh" button run.
 func (s *Service) Refresh(ctx context.Context, fresh bool) (*domain.Snapshot, []changes.Change, error) {
-	s.mu.Lock()
-	gen := s.gen
-	s.mu.Unlock()
-
 	q := s.OverviewQuery(fresh)
 	snap, seq, err := s.load(ctx, q)
-	// Not the same when the day or the settings changed meanwhile.
 	key, current := windowKey(q), windowKey(s.OverviewQuery(fresh))
 
 	s.mu.Lock()
-	if gen != s.gen { // the provider was switched, and nobody wants the data of the old one
+	// After a switch of the data source, a change of the settings or midnight
+	// this is not the overview any more.
+	if seq <= s.switchSeq || key != current {
 		s.mu.Unlock()
+		if ctx.Err() != nil { // nobody waits for it either
+			return nil, nil, ctx.Err()
+		}
 		return s.Refresh(ctx, fresh)
 	}
-	if s.overviewKey == current && (key != current || seq < s.overviewSeq) {
-		// another refresh already has the current window, or newer data for it
+	if s.overviewKey == key && seq < s.overviewSeq { // another refresh already has newer data
 		snap = s.overview
 		s.mu.Unlock()
 		return snap, nil, nil
 	}
 	if err != nil {
-		s.lastErr = NewErrorInfo(err)
+		s.lastErr, s.lastErrSeq = NewErrorInfo(err), seq
 		info := s.lastErr
 		s.mu.Unlock()
 		s.log.Warn("refresh failed", "err", err)
@@ -279,7 +292,9 @@ func (s *Service) Refresh(ctx context.Context, fresh bool) (*domain.Snapshot, []
 		diff = changes.Diff(s.overview, snap)
 	}
 	s.overview, s.overviewSeq, s.overviewKey = snap, seq, key
-	s.lastErr = nil
+	if seq > s.lastErrSeq {
+		s.lastErr = nil // not that of a newer call
+	}
 	s.lastRefresh = s.now()
 	s.mu.Unlock()
 
