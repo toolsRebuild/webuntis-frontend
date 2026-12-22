@@ -24,6 +24,9 @@ export async function confirmImport(ctx: AppContext, name: string, content: Sett
   const fields = collectSections(ctx).flatMap((s) => s.fields);
   const label = (key: string) => t(fields.find((f) => f.key === key)?.label ?? key);
 
+  // With the key, which can be looked up in the file and is never ambiguous.
+  const labelWithKey = (key: string) => (label(key) === key ? key : `${label(key)} (${key})`);
+
   let confirmed = false;
   const summary = h("p", { attrs: { role: "status" } });
   const boxes = risky.map((r) => h("input", { type: "checkbox", value: r.key, onchange: () => update() }));
@@ -42,7 +45,7 @@ export async function confirmImport(ctx: AppContext, name: string, content: Sett
       h("p", null, h("strong", null, name)),
       summary,
       h("p", { class: "small muted" }, t("Your data source, notification history and done and read marks are not taken from the file.")),
-      misfits.length ? h("p", { class: "import-misfits small" }, t("Left out, because their value does not fit: {settings}", { settings: misfits.map(label).join(", ") })) : null,
+      misfits.length ? h("p", { class: "import-misfits small" }, t("Left out, because their value does not fit: {settings}", { settings: misfits.map(labelWithKey).join(", ") })) : null,
       risky.length
         ? h(
             "div",

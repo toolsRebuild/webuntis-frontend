@@ -120,7 +120,7 @@ export default defineModule({
           label: "Transport",
           description: "How the CLI talks to WebUntis (--transport).",
           default: "auto",
-          options: [
+          options: [ // also in BackendFrom, which takes "auto" for anything else
             { value: "auto", label: "Auto (HTTP, browser as fallback)" },
             { value: "http", label: "HTTP only" },
             { value: "browser", label: "Browser (Playwright, Python version only)" },

@@ -30,7 +30,11 @@ function opt<T>(ctx: AppContext, key: string): T {
 
 /** The stored history. Its settings have no schema that checks the entries. */
 function logged(ctx: AppContext): Logged[] {
-  return ctx.settings.get<(Partial<Logged> | null)[]>(HISTORY, []).filter((x): x is Logged => changeKinds.some((k) => k.kind === x?.change?.kind));
+  return ctx.settings.get<(Partial<Logged> | null)[]>(HISTORY, []).filter((x): x is Logged => {
+    const c = x?.change;
+    const texts: unknown[] = [c?.subject, c?.date, c?.start, c?.detail];
+    return changeKinds.some((k) => k.kind === c?.kind) && texts.every((v) => v === undefined || typeof v === "string");
+  });
 }
 
 /** The changes the user wants to hear about. */

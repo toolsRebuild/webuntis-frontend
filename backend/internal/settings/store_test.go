@@ -251,6 +251,20 @@ func TestBackendIgnoresValuesThatDoNotFit(t *testing.T) {
 	}
 }
 
+func TestBackendKeepsEveryTransport(t *testing.T) {
+	for _, tr := range []string{"auto", "http", "browser"} {
+		doc := Document{"backend": map[string]any{"cli": map[string]any{"transport": tr, "extraArgs": []any{"--long"}}}}
+		if b := BackendFrom(doc); b.CLI.Transport != tr || len(b.CLI.ExtraArgs) != 1 {
+			t.Errorf("%s: got %+v", tr, b.CLI)
+		}
+	}
+	// null is not set, and the page gets a list
+	doc := Document{"backend": map[string]any{"cli": map[string]any{"extraArgs": nil}}}
+	if b := BackendFrom(doc); b.CLI.ExtraArgs == nil {
+		t.Error("got no list for the extra arguments")
+	}
+}
+
 func must(t *testing.T, err error) {
 	t.Helper()
 	if err != nil {

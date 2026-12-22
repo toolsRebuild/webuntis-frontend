@@ -183,10 +183,18 @@ describe("settings page", () => {
 
   it("names the values that do not fit and does not import them", async () => {
     const { replaceDoc, dialog, click } = await importFile({ t: { text: 5, number: null } });
-    expect(dialog.querySelector(".import-misfits")?.textContent).toMatch(/^Left out, because their value does not fit: [^,]+$/);
+    expect(dialog.querySelector(".import-misfits")?.textContent).toMatch(/^Left out, because their value does not fit: [^,]+ \(t\.text\)$/);
     expect(dialog.textContent).toContain("0 settings change");
     await click("Import");
     expect(replaceDoc).toHaveBeenCalledWith({ t: {}, ...stored });
+  });
+
+  it("names a group that is no object, and nothing when everything fits", async () => {
+    const { replaceDoc, dialog, click } = await importFile({ t: "new" });
+    expect(dialog.querySelector(".import-misfits")?.textContent).toBe("Left out, because their value does not fit: t");
+    await click("Import");
+    expect(replaceDoc).toHaveBeenCalledWith(stored);
+    expect((await importFile({ t: { text: "new" } })).dialog.querySelector(".import-misfits")).toBeNull();
   });
 
   it("changes nothing when the import is cancelled", async () => {

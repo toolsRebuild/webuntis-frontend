@@ -65,10 +65,17 @@ describe("settings of a wrong type", () => {
   }, 30_000);
 });
 
+describe("misfits", () => {
+  it("name a group that is no object", async () => {
+    const ctx = await testContext(snapshot(), modules);
+    expect(ctx.settings.misfits({ filters: "MATH", ui: { theme: "dark" }, backend: { cli: null } }).sort()).toEqual(["filters", "ui.theme"]);
+  });
+});
+
 describe("notification history", () => {
   it("skips entries it cannot read", async () => {
     const change = { kind: "cancelled", subject: "MATH" };
-    const history = [null, 5, { at: "x" }, { at: "x", change: { kind: "nonsense" } }, { at: "x", change }];
+    const history = [null, 5, { at: "x" }, { at: "x", change: { kind: "nonsense" } }, { at: "x", change: { ...change, subject: 5 } }, { at: "x", change }];
     const ctx = await testContext(snapshot(), modules, { state: { notifications: { history } } });
     const widget = modules.flatMap((m) => m.widgets ?? []).find((w) => w.id === "recent-changes")!;
     const el = widget.render(ctx, new Scope());

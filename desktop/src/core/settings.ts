@@ -97,12 +97,21 @@ export class SettingsStore {
     if (checked !== doc) this.doc.set(checked);
   }
 
-  /** The keys whose value in doc does not fit their setting. */
+  /**
+   * The keys whose value in doc does not fit their setting, or the group above
+   * them if that is no object, such as "filters" in {"filters": "MATH"}.
+   */
   misfits(doc: SettingsDocument): Path[] {
-    return [...this.checks].filter(([path, check]) => {
-      const value = getPath(doc, path);
-      return value !== undefined && !check(value);
-    }).map(([path]) => path);
+    const out = new Set<Path>();
+    for (const [path, check] of this.checks) {
+      const keys = path.split(".");
+      const groups = keys.slice(1).map((_, i) => keys.slice(0, i + 1).join("."));
+      const broken = groups.find((g) => typeOf(getPath(doc, g)) !== "object");
+      const value = getPath(doc, broken ?? path);
+      if (value === undefined || (broken && value === null)) continue; // not set
+      if (broken || !check(value)) out.add(broken ?? path);
+    }
+    return [...out];
   }
 
   /** The document without the values that do not fit their setting. */
