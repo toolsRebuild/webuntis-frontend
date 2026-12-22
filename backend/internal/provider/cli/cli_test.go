@@ -127,6 +127,7 @@ func TestWhoArgs(t *testing.T) {
 		{"extra arguments", Config{ExtraArgs: []string{"--only", "MATH ENG"}}, "TCH1", []string{"--who=TCH1", "--only", "MATH ENG"}},
 		{"all options", Config{ConfigPath: "c.json", EnvPath: ".env", Transport: "http", MaxAge: "10m", Offline: true, ExtraArgs: []string{"--no-headless"}},
 			"TCH1", []string{"--config", "c.json", "--env", ".env", "--transport", "http", "--who=TCH1", "--offline", "--no-headless"}},
+		{"max age", Config{MaxAge: "10m"}, "TCH1", []string{"--who=TCH1"}},
 		{"code like an option", Config{}, "-x", []string{"--who=-x"}},
 	}
 	for _, c := range cases {
@@ -137,6 +138,16 @@ func TestWhoArgs(t *testing.T) {
 		if got := r.calls[0]; !slices.Equal(got, c.want) {
 			t.Errorf("%s:\n got %q\nwant %q", c.name, got, c.want)
 		}
+	}
+}
+
+func TestVersionArgs(t *testing.T) {
+	r := &fakeRunner{}
+	if _, err := New(Config{ExtraArgs: []string{"--only", "MATH"}}, r).Version(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := r.calls[0], []string{"--version"}; !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }
 
