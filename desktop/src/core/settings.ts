@@ -80,6 +80,7 @@ export class SettingsStore {
   private sent: Promise<void> = Promise.resolve();
   private retryDelay = 0;
   private edits = 0;
+  private reloads = 0;
   /** Something changed elsewhere while own changes were waiting. */
   private outdated = false;
   private readonly failingSig = new Signal<string | null>(null);
@@ -223,7 +224,9 @@ export class SettingsStore {
     this.outdated = true;
     if (this.unsaved()) return;
     const edits = this.edits;
+    const run = ++this.reloads;
     const doc = await this.api.getSettings();
+    if (run !== this.reloads) return; // a newer one is on its way
     if (edits !== this.edits) return this.reload(); // changed in the meantime
     this.outdated = false;
     this.doc.set(doc);
