@@ -17,7 +17,8 @@ type Info struct {
 	// Page is the link to the web edition with its token, or empty for the
 	// desktop app, which has no page for a browser. The lock file is as private
 	// as the settings, which let everyone who can write them run programs.
-	Page    string `json:"page,omitempty"`
+	Page string `json:"page,omitempty"`
+	// Version is empty while untisd starts and while it ends.
 	Version string `json:"version,omitempty"`
 }
 

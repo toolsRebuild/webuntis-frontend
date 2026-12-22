@@ -55,6 +55,13 @@ func TestSecondStart(t *testing.T) {
 	if out, err := second("-web"); err != nil || out != "untisd: version dev is already running, web interface at "+link+"\n" {
 		t.Errorf("web edition twice: got %v %q, want the link %s", err, out, link)
 	}
+	newer := filepath.Join(dir, "newer")
+	if out, err := exec.Command("go", "build", "-ldflags", "-X main.version=9.9.9", "-o", newer, ".").CombinedOutput(); err != nil {
+		t.Fatalf("build: %v\n%s", err, out)
+	}
+	if out, err := exec.Command(newer, "-web", "-no-browser", "-settings", conf).CombinedOutput(); err != nil || !strings.Contains(string(out), "stop it first to use version 9.9.9") {
+		t.Errorf("a newer web edition: got %v %q, want a hint", err, out)
+	}
 	begin := time.Now()
 	if out, err := second(); err == nil || !strings.Contains(out, "untisd: the web edition is using "+conf) || time.Since(begin) > instanceWait/2 {
 		t.Errorf("desktop app beside the web edition: got %v %q, want an error", err, out)
@@ -62,7 +69,8 @@ func TestSecondStart(t *testing.T) {
 	stop()
 
 	_, stop = start() // the desktop app has no page for a browser
-	if out, err := second("-web"); err == nil || !strings.Contains(out, "untisd: another untis app is using "+conf) {
+	begin = time.Now()
+	if out, err := second("-web"); err == nil || !strings.Contains(out, "untisd: another untis app is using "+conf) || time.Since(begin) > instanceWait/2 {
 		t.Errorf("web edition beside the desktop app: got %v %q, want an error", err, out)
 	}
 	stop()
