@@ -4,8 +4,9 @@ version: 2
 # come one by one: a single one that breaks something would block all others.
 #
 # The npm and the Rust half of Tauri and its plugins must have the same minor
-# version, or the desktop app does not build. Dependabot cannot update both in
-# one pull request, so that is done by hand.
+# version, or the desktop app does not build. A group for both ecosystems would
+# keep the other packages from getting updates of their own, so that is done by
+# hand.
 #
 # Listed labels replace the ones Dependabot would create.
 updates:

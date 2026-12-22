@@ -16,7 +16,7 @@ const writes = {
 };
 
 test("every action is pinned to a commit and names its version", () => {
-  const uses = lines(/\buses\b/);
+  const uses = lines(/\buses["']?:/);
   assert.ok(uses.length > 10);
   // A tag can be moved to other code later, a commit cannot.
   for (const line of uses) assert.match(line, /^\s*(- )?uses: [\w./-]+@[0-9a-f]{40} # (v\d+\.\d+\.\d+|master)$/);
@@ -35,9 +35,10 @@ for (const [name, text] of workflows) {
   test(`${name}: limits the token`, () => {
     assert.match(text, /^permissions:\n  contents: read$/m);
     let job = "";
-    const write = text.split("\n").flatMap((line) => {
-      job = /^\S/.test(line) ? "top" : (line.match(/^  ([\w-]+):$/)?.[1] ?? job);
-      return [...line.replace(/(^|\s)#.*/, "").matchAll(/([\w-]+)["']?:\s*["']?write\b/g)].map((m) => `${job}: ${m[1]}`);
+    const code = text.split("\n").map((line) => line.replace(/(^|\s)#.*/, "").trimEnd());
+    const write = code.flatMap((line) => {
+      job = /^\S/.test(line) ? "top" : (line.match(/^  ["']?([\w-]+)["']?:$/)?.[1] ?? job);
+      return [...line.matchAll(/([\w-]+)["']?:\s*["']?write\b/g)].map((m) => `${job}: ${m[1]}`);
     });
     assert.deepEqual(write, writes[name] ?? []);
   });
@@ -45,7 +46,11 @@ for (const [name, text] of workflows) {
 
 test("a release is attested before it is created", () => {
   const release = workflows.find(([name]) => name === "release.yml")[1];
-  // the whole step: for every file, and never skipped
-  const attested = release.search(/^ +- uses: actions\/attest@.*\n +with:\n +subject-path: release\/\*\n(?! +(if|continue-on-error):)/m);
-  assert.ok(attested > 0 && attested < release.indexOf("gh release create"));
+  const steps = release.split(/^ {6}- /m);
+  const at = (text) => steps.findIndex((step) => step.includes(text));
+  const attest = at("uses: actions/attest@");
+  assert.ok(at("release.sh checksums") < attest && attest < at("gh release create"));
+  // every file, and never skipped
+  assert.match(steps[attest], /^ +subject-path: release\/\*$/m);
+  assert.doesNotMatch(steps[attest], /^ *(if|continue-on-error):/m);
 });
