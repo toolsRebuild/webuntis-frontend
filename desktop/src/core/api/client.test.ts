@@ -28,7 +28,7 @@ describe("ApiClient", () => {
     expect(init.body).toBe('{"ui":{"theme":"dark"}}');
   });
 
-  it("lets a settings patch outlive the page where the browser allows it", async () => {
+  it("lets a settings patch outlive the page unless it is too large", async () => {
     const fetch = mockFetch(200, {});
     const keepalive = async (c: ApiClient, patch: Record<string, unknown>) => {
       await c.patchSettings(patch);
@@ -37,8 +37,7 @@ describe("ApiClient", () => {
     const web = new ApiClient({ baseUrl: location.origin, token: "tok" });
     expect(await keepalive(web, { a: 1 })).toBe(true);
     expect(await keepalive(web, { a: "ü".repeat(40_000) })).toBe(false); // 80 kB
-    // the desktop app waits instead, see saveOnClose
-    expect(await keepalive(client, { a: 1 })).toBe(false);
+    expect(await keepalive(client, { a: 1 })).toBe(true); // the desktop app, for a reload
     await web.getSettings();
     expect((fetch.mock.lastCall as unknown as [string, RequestInit])[1].keepalive).toBe(false);
   });
