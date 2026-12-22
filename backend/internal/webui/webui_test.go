@@ -1,9 +1,12 @@
 package webui
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -53,6 +56,40 @@ func TestAssetsAndMisses(t *testing.T) {
 	}
 	if res := get(t, h, "POST", "/"); res.StatusCode != 405 {
 		t.Errorf("POST: %d", res.StatusCode)
+	}
+}
+
+func TestSecurityHeaders(t *testing.T) {
+	h := Handler(site)
+	for _, r := range [][2]string{{"GET", "/"}, {"GET", "/assets/app-1a2.js"}, {"GET", "/nope"}, {"POST", "/"}} {
+		res := get(t, h, r[0], r[1])
+		if got := res.Header.Get("Content-Security-Policy"); got != contentPolicy {
+			t.Errorf("%s %s: got policy %q, want %q", r[0], r[1], got, contentPolicy)
+		}
+		if got := res.Header.Get("X-Content-Type-Options"); got != "nosniff" {
+			t.Errorf("%s %s: got X-Content-Type-Options %q, want nosniff", r[0], r[1], got)
+		}
+	}
+}
+
+// The desktop app and the web edition run the same frontend, so what one
+// policy allows the other has to allow too. Only the way to the API differs.
+func TestPolicyMatchesTheDesktopApp(t *testing.T) {
+	data, err := os.ReadFile("../../../desktop/src-tauri/tauri.conf.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var conf struct {
+		App struct{ Security struct{ CSP string } }
+	}
+	if err := json.Unmarshal(data, &conf); err != nil {
+		t.Fatal(err)
+	}
+	ours := strings.Split(contentPolicy, "; ")
+	for _, d := range strings.Split(conf.App.Security.CSP, "; ") {
+		if !strings.HasPrefix(d, "connect-src ") && !slices.Contains(ours, d) {
+			t.Errorf("the desktop app has %q, want it here too: %s", d, contentPolicy)
+		}
 	}
 }
 
