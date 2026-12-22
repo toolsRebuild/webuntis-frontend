@@ -40,6 +40,12 @@ export class DataService {
   private readonly windows = new Map<string, Promise<Snapshot>>();
   /** Bumped whenever cached windows become stale; views re-query on it. */
   private readonly revisionSig = new Signal(0);
+  // Loads of the overview can overlap (an event, the refresh button) and be
+  // answered in any order. They are numbered as they start, so that an older
+  // answer never replaces a newer one.
+  private started = 0;
+  private shown = 0;
+  private running = 0;
 
   constructor(
     private readonly api: ApiClient,
@@ -88,6 +94,8 @@ export class DataService {
             break;
           case "provider":
             this.invalidate();
+            // Answers still on their way come from the old provider.
+            this.shown = ++this.started;
             this.overviewSig.set(null);
             void this.loadStatus();
             break;
@@ -120,45 +128,69 @@ export class DataService {
     }
   }
 
-  async loadOverview(fresh = false): Promise<void> {
+  private begin(): number {
+    this.running++;
     this.loadingSig.set(true);
+    return ++this.started;
+  }
+
+  private end(): void {
+    this.running--;
+    this.loadingSig.set(this.running > 0);
+  }
+
+  /** Whether to show the answer to load n: not if a newer one is shown. */
+  private claim(n: number): boolean {
+    if (n < this.shown) return false;
+    this.shown = n;
+    return true;
+  }
+
+  async loadOverview(fresh = false): Promise<void> {
+    const n = this.begin();
     try {
-      this.overviewSig.set(await this.api.overview(fresh));
+      const snap = await this.api.overview(fresh);
+      if (!this.claim(n)) return;
+      this.overviewSig.set(snap);
       this.errorSig.set(null);
     } catch (err) {
-      this.errorSig.set(toErrorInfo(err));
+      if (this.claim(n)) this.errorSig.set(toErrorInfo(err));
     } finally {
-      this.loadingSig.set(false);
+      this.end();
     }
   }
 
   /** Refetches everything now (the refresh button). */
   async refresh(): Promise<Change[]> {
-    this.loadingSig.set(true);
+    const n = this.begin();
     try {
       const res = await this.api.refresh();
       this.invalidate();
-      this.overviewSig.set(res.snapshot);
-      this.errorSig.set(null);
+      if (this.claim(n)) {
+        this.overviewSig.set(res.snapshot);
+        this.errorSig.set(null);
+      }
       void this.loadStatus();
       return res.changes;
     } catch (err) {
-      this.errorSig.set(toErrorInfo(err));
+      if (this.claim(n)) this.errorSig.set(toErrorInfo(err));
       throw err;
     } finally {
-      this.loadingSig.set(false);
+      this.end();
     }
   }
 
   /** Data for an arbitrary window, cached until the next refresh. */
   window(from: string, to: string): Promise<Snapshot> {
     const key = `${from}..${to}`;
-    let p = this.windows.get(key);
-    if (!p) {
-      p = this.api.snapshot(from, to);
-      this.windows.set(key, p);
-      p.catch(() => this.windows.delete(key));
-    }
+    const cached = this.windows.get(key);
+    if (cached) return cached;
+    const p = this.api.snapshot(from, to);
+    this.windows.set(key, p);
+    p.catch(() => {
+      // The entry may belong to a newer request by now, see invalidate().
+      if (this.windows.get(key) === p) this.windows.delete(key);
+    });
     return p;
   }
 
