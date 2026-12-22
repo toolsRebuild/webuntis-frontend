@@ -99,6 +99,40 @@ describe("shortcuts", () => {
     expect(press("r")).toBe(true);
   });
 
+  it("keep a sequence from the browser while a dialog is open", async () => {
+    const { run } = await setup({ keys: { t_seq: "mod+g mod+s" } });
+    void openDialog("Lesson", "MATH");
+    expect(press("g", { ctrlKey: true })).toBe(false);
+    press("Control", { ctrlKey: true });
+    expect(press("s", { ctrlKey: true })).toBe(false);
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("leave a key alone in a dialog if its command is not available", async () => {
+    history.replaceState(null, "", "#/dashboard");
+    await setup({ keys: { t_only: "mod+arrowleft" } });
+    void openDialog("Log in", document.createElement("input"));
+    expect(press("ArrowLeft", { ctrlKey: true }, document.querySelector("dialog input")!)).toBe(true);
+  });
+
+  it("keep F5 from the browser while a dialog is open, if it is a shortcut", async () => {
+    const { run } = await setup({ keys: { t_seq: "f5" } });
+    void openDialog("Lesson", "MATH");
+    expect(press("F5")).toBe(false);
+    expect(press("F6")).toBe(true);
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("forget half a sequence when the dialog handles a key itself", async () => {
+    const { ctx, run } = await setup();
+    press("x");
+    openPalette(ctx);
+    press("ArrowDown", {}, document.querySelector(".palette-input")!);
+    document.querySelector("dialog")!.close();
+    press("y");
+    expect(run).not.toHaveBeenCalled();
+  });
+
   it("close the palette with the shortcut that opened it", async () => {
     await setup();
     press("k", { ctrlKey: true });
