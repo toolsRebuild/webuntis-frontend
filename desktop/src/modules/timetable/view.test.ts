@@ -51,6 +51,15 @@ describe("timetable view", () => {
     expect(el.querySelector<HTMLInputElement>("input[type=date]")!.value).toBe(today());
   });
 
+  it("leaves out lessons before the first and after the last period shown", async () => {
+    const subjects = (el: HTMLElement) => [...el.querySelectorAll(".tt-lesson")].map((c) => c.querySelector(".tt-subject")!.textContent);
+    // MATH starts in period 1 and goes on in period 2
+    expect(subjects(await render({ timetable: { firstPeriod: 2 } }))).toEqual(["MATH", "CS", "ART", "ENG"]);
+    expect(subjects(await render({ timetable: { firstPeriod: 2, lastPeriod: 2 } }))).toEqual(["MATH", "CS", "ART"]);
+    // the time scale has room for every lesson and ignores the periods
+    expect(subjects(await render({ timetable: { layout: "proportional", firstPeriod: 2 } }))).toHaveLength(5);
+  });
+
   it("follows the settings", async () => {
     const el = await render({ timetable: { hideCancelled: true, mergeAdjacent: false, weekends: "always", showTeacher: false } });
     expect(el.querySelectorAll(".tt-day")).toHaveLength(7);

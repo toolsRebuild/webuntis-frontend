@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Lesson, Period } from "@/core/api/types";
-import { assignColumns, clipGrid, effectiveGrid, linearAxis, mergeAdjacent, periodAxis } from "./layout";
+import { assignColumns, clipGrid, clipLessons, effectiveGrid, linearAxis, mergeAdjacent, periodAxis } from "./layout";
 
 const grid: Period[] = [
   { index: 1, start: "08:00", end: "08:50" },
@@ -47,6 +47,28 @@ describe("grids", () => {
   it("clips to a period range", () => {
     expect(clipGrid(grid, 2, 0).map((p) => p.index)).toEqual([2, 3]);
     expect(clipGrid(grid, 0, 1).map((p) => p.index)).toEqual([1]);
+  });
+});
+
+describe("clipLessons", () => {
+  const lessons = [
+    lesson("07:00", "07:50", "EARLY"),
+    lesson("08:00", "08:50", "ONE"),
+    lesson("08:00", "09:45", "DOUBLE"),
+    lesson("08:55", "09:45", "TWO"),
+    lesson("10:00", "10:50", "THREE"),
+    lesson("18:00", "19:00", "LATE"),
+  ];
+  it.each([
+    [0, 0, "EARLY ONE DOUBLE TWO THREE LATE"],
+    [2, 0, "DOUBLE TWO THREE LATE"],
+    [0, 2, "EARLY ONE DOUBLE TWO"],
+    [2, 2, "DOUBLE TWO"],
+    [1, 3, "EARLY ONE DOUBLE TWO THREE LATE"], // the whole grid is no limit
+    [0, 20, "EARLY ONE DOUBLE TWO THREE LATE"],
+    [4, 0, ""], // no such period
+  ])("periods %i to %i", (first, last, want) => {
+    expect(clipLessons(lessons, grid, first, last).map((l) => l.subjects[0].short).join(" ")).toBe(want);
   });
 });
 

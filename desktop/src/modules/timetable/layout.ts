@@ -74,6 +74,20 @@ export function clipGrid(grid: Period[], first: number, last: number): Period[] 
   return grid.filter((_, i) => (first <= 0 || i + 1 >= first) && (last <= 0 || i + 1 <= last));
 }
 
+/**
+ * The lessons that take place at least partly in periods first..last. The
+ * axis has no position for the others and would draw them over the first or
+ * below the last period. A side without a limit keeps lessons outside of the
+ * school's time grid, because nobody asked to hide those.
+ */
+export function clipLessons<T extends { start: string; end: string }>(lessons: T[], grid: Period[], first: number, last: number): T[] {
+  const shown = clipGrid(grid, first, last);
+  if (!shown.length) return [];
+  const from = first > 1 ? shown[0].start : "";
+  const to = last > 0 && last < grid.length ? shown[shown.length - 1].end : "24:00";
+  return lessons.filter((l) => l.end > from && l.start < to);
+}
+
 export interface Placed<T> {
   item: T;
   col: number;
