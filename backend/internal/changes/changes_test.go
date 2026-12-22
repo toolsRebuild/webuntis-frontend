@@ -300,3 +300,46 @@ func TestSourcesAreNotComparedWithEachOther(t *testing.T) {
 		t.Errorf("recovery: got %+v, want only the room change made meanwhile", got)
 	}
 }
+
+// A baseline of the second source from the last failure may be days old.
+func TestNextFailureDoesNotRepeatChanges(t *testing.T) {
+	from := func(source, room string) *domain.Snapshot {
+		s := snap("2026-10-05", "2026-10-09", lesson("2026-10-07", "08:00", "MATH", "AMB", room))
+		s.Exams = []domain.Exam{{ID: room, Date: "2026-10-08", Name: room}}
+		s.Meta.TimetableBy, s.Meta.ExamsBy = "rest_v1", "api"
+		if source == "second" {
+			s.Meta.TimetableBy, s.Meta.ExamsBy = "jsonrpc", "timetable_fallback"
+		}
+		return s
+	}
+	var b Baseline
+	for i, step := range []struct {
+		source, room string
+		want         int
+	}{
+		{"first", "R1", 0},
+		{"second", "R1", 0},
+		{"second", "R2", 3}, // room, exam removed, exam added
+		{"first", "R3", 3},
+		{"second", "R3", 0},
+	} {
+		if got := b.Advance(from(step.source, step.room)); len(got) != step.want {
+			t.Errorf("step %d: got %+v, want %d changes", i, got, step.want)
+		}
+	}
+}
+
+func TestDerivedExamsBelongToTheirTimetable(t *testing.T) {
+	from := func(timetable string, exams ...domain.Exam) *domain.Snapshot {
+		s := snap("2026-10-05", "2026-10-09")
+		s.Exams, s.Meta.TimetableBy, s.Meta.ExamsBy = exams, timetable, "timetable_fallback"
+		return s
+	}
+	exam := domain.Exam{ID: "1", Date: "2026-10-07"}
+	var b Baseline
+	for _, s := range []*domain.Snapshot{from("rest_v1", exam), from("jsonrpc"), from("rest_v1", exam)} {
+		if got := b.Advance(s); len(got) != 0 {
+			t.Errorf("%s: got %+v, want no changes", s.Meta.TimetableBy, got)
+		}
+	}
+}

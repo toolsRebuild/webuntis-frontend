@@ -54,8 +54,8 @@ cmd/untisd ──▶ api ──▶ service ──▶ provider ──┬──▶
   coalesces concurrent requests, refreshes an overview window in the
   background, diffs it with **changes** and publishes on **events**. A
   section that failed is not compared; the next good one is compared with
-  the last good one. It swaps the provider when the data source settings
-  change.
+  the last good one of the same source. It swaps the provider when the
+  data source settings change.
 - **settings** stores one JSON document atomically with mode 600. The
   frontend owns its schema; the backend only reads the `backend` subtree.
   A broken file is renamed to `settings.json.broken-<time>`, and the app
