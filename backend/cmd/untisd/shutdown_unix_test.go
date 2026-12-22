@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -143,7 +144,8 @@ func TestStopWithoutAReaderOfStderr(t *testing.T) {
 	}
 }
 
-// An open page keeps its event stream open, which must not hold up the end.
+// An open page keeps its event stream open, and maybe a spare connection. Both
+// must not hold up the end.
 func TestStopClosesTheEventStream(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds a binary")
@@ -172,6 +174,12 @@ func TestStopClosesTheEventStream(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer res.Body.Close()
+	spare, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", hello.Port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer spare.Close()
+	time.Sleep(50 * time.Millisecond) // until it is accepted
 	start := time.Now()
 	stdin.Close()
 	if err := cmd.Wait(); err != nil || time.Since(start) >= 2*time.Second {
