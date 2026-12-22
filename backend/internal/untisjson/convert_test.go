@@ -3,6 +3,8 @@ package untisjson
 import (
 	"encoding/json"
 	"os"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -128,5 +130,31 @@ func TestParseNow(t *testing.T) {
 	}
 	if n.Now.Subject != "MATH" || *n.Now.MinutesLeft != 12 || *n.Next.StartsIn != 17 {
 		t.Errorf("now = %+v next = %+v", n.Now, n.Next)
+	}
+}
+
+// BRO covers the group of AMB while his own is cancelled. With his name in both
+// IDs the two lessons could not be told apart.
+func TestSubstitutionKeepsTheLessonID(t *testing.T) {
+	ids := func(teachers ...string) []string {
+		t.Helper()
+		var entries []string
+		for _, teacher := range teachers {
+			entries = append(entries, `{"start":"2026-10-05T08:00","end":"2026-10-05T08:50","subjects":[{"short":"PE"}],"classes":[{"short":"3A"}],"teachers":[`+teacher+`]}`)
+		}
+		p, err := Parse([]byte(`{"timetable":{"days":[{"date":"2026-10-05","entries":[` + strings.Join(entries, ",") + `]}]}}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, l := range p.ToSnapshot("test", time.Time{}).Lessons {
+			out = append(out, l.ID)
+		}
+		return out
+	}
+	planned := ids(`{"short":"AMB"}`, `{"short":"BRO"}`)
+	covered := ids(`{"short":"BRO","replaces":"AMB"}`, `{"short":"BRO"}`)
+	if !slices.Equal(planned, covered) || planned[0] == planned[1] {
+		t.Errorf("got IDs %v, want the planned ones %v", covered, planned)
 	}
 }

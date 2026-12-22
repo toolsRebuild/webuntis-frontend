@@ -1,6 +1,7 @@
 package changes
 
 import (
+	"reflect"
 	"slices"
 	"testing"
 
@@ -220,7 +221,7 @@ func TestParallelLessonsWithTheSameSubject(t *testing.T) {
 	group := func(class, teacher, room string) domain.Lesson {
 		l := lesson("2026-10-05", "08:00", "PE", teacher, room)
 		l.Classes = []domain.Element{{Short: class}}
-		l.ID = class + "-" + teacher // a grid lesson's ID hashes both
+		l.ID = class + "-" + teacher // made up from both, like a grid lesson's
 		return l
 	}
 	cancelled := func(l domain.Lesson) domain.Lesson {
@@ -257,9 +258,39 @@ func TestParallelLessonsWithTheSameSubject(t *testing.T) {
 		reversed := slices.Clone(c.cur)
 		slices.Reverse(reversed)
 		for order, cur := range map[string][]domain.Lesson{"in order": c.cur, "reversed": reversed} {
-			if got := Diff(snap("2026-10-05", "2026-10-09", c.old...), snap("2026-10-05", "2026-10-09", cur...)); !slices.Equal(got, c.want) {
+			if got := Diff(snap("2026-10-05", "2026-10-09", c.old...), snap("2026-10-05", "2026-10-09", cur...)); !reflect.DeepEqual(got, c.want) {
 				t.Errorf("%s, %s: got %+v, want %+v", c.name, order, got, c.want)
 			}
+		}
+	}
+}
+
+// Without anything else in common, the ID and then the classes tell which group
+// is which.
+func TestPairingUsesIDAndClasses(t *testing.T) {
+	pe := func(id, class, teacher, room string) domain.Lesson {
+		l := lesson("2026-10-05", "08:00", "PE", teacher, room)
+		l.ID, l.Classes = id, []domain.Element{{Short: class}}
+		return l
+	}
+	for _, c := range []struct {
+		name     string
+		old, cur []domain.Lesson
+		want     []string
+	}{
+		{"ID", []domain.Lesson{pe("1", "3A", "AMB", "GYM1"), pe("2", "3A", "BRO", "GYM2")},
+			[]domain.Lesson{pe("1", "3A", "BRO", "GYM2"), pe("2", "3A", "AMB", "GYM1")}, []string{"AMB → BRO", "BRO → AMB"}},
+		{"classes", []domain.Lesson{pe("a", "1A", "AMB", "GYM1"), pe("b", "1B", "BRO", "GYM2")},
+			[]domain.Lesson{pe("c", "1B", "IVE", "GYM3"), pe("d", "1A", "JON", "GYM4")}, []string{"BRO → IVE", "AMB → JON"}},
+		{"teachers", []domain.Lesson{pe("a", "3A", "AMB", "GYM1"), pe("b", "3A", "BRO", "GYM2")},
+			[]domain.Lesson{pe("c", "3A", "BRO", "GYM1"), pe("d", "3A", "AMB", "GYM2")}, []string{"GYM2 → GYM1", "GYM1 → GYM2"}},
+	} {
+		var got []string
+		for _, ch := range Diff(snap("2026-10-05", "2026-10-09", c.old...), snap("2026-10-05", "2026-10-09", c.cur...)) {
+			got = append(got, ch.Detail)
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
 		}
 	}
 }

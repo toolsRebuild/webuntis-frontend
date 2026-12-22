@@ -129,8 +129,8 @@ func diffLessons(inBoth func(string) bool, old, cur *domain.Snapshot) []Change {
 // The pairs with the best score are taken first, over all lessons and not
 // lesson by lesson: a teacher who also covers the parallel group makes both
 // lessons look like the one he already had. The ID counts, but does not decide
-// alone, because the ID of a grid lesson hashes its classes and teachers and
-// two groups can share it.
+// alone: that of a grid lesson is made up from its classes and teachers, and
+// when WebUntis does not say who is replaced, two groups can share it.
 func pairLessons(old, cur []domain.Lesson) []int {
 	match := make([]int, len(cur))
 	for i := range match {

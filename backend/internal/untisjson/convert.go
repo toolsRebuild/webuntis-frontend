@@ -1,6 +1,7 @@
 package untisjson
 
 import (
+	"cmp"
 	"crypto/sha1"
 	"encoding/hex"
 	"encoding/json"
@@ -242,11 +243,13 @@ func firstShort(e []domain.Element) string {
 	return e[0].Short
 }
 
+// lessonID makes up an ID for a lesson without one. It hashes what was planned
+// and not who or what replaces it, so a substitution does not change it.
 func lessonID(l *domain.Lesson) string {
 	parts := []string{l.Date, l.Start, l.End}
 	for _, group := range [][]domain.Element{l.Subjects, l.Classes, l.Teachers} {
 		for _, e := range group {
-			parts = append(parts, e.Short)
+			parts = append(parts, cmp.Or(e.Replaces, e.Short))
 		}
 	}
 	return hashID(parts...)
