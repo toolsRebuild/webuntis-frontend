@@ -6,7 +6,8 @@
 //! application logic lives in the backend and the TypeScript frontend.
 
 use serde::{Deserialize, Serialize};
-use std::sync::Mutex;
+use std::sync::{mpsc, Mutex};
+use std::time::Duration;
 use tauri::{Manager, RunEvent, State};
 use tauri_plugin_shell::process::{CommandChild, CommandEvent};
 use tauri_plugin_shell::ShellExt;
@@ -48,10 +49,28 @@ fn exited_early(code: Option<i32>, reason: Option<String>) -> String {
     }
 }
 
-/// Shared state: the handshake (once known) and the running child.
+/// The running backend.
+struct Sidecar {
+    child: CommandChild,
+    /// Disconnects when the process has ended.
+    ended: mpsc::Receiver<()>,
+}
+
+impl Sidecar {
+    /// Ends the backend by closing its stdin. Killing it could cut off a save
+    /// and would leave a running `untis` and its browser behind.
+    fn stop(self) {
+        drop(self.child);
+        // It ends without us as well. Waiting only keeps a restart of the app
+        // from meeting the old one. It gives open requests up to 3 seconds.
+        let _ = self.ended.recv_timeout(Duration::from_secs(4));
+    }
+}
+
+/// Shared state: the handshake (once known) and the running backend.
 struct Backend {
     info: watch::Receiver<Option<Handshake>>,
-    child: Mutex<Option<CommandChild>>,
+    sidecar: Mutex<Option<Sidecar>>,
 }
 
 /// Returns the backend connection details, waiting for the sidecar to
@@ -74,8 +93,9 @@ fn restart_app(app: tauri::AppHandle) {
     app.request_restart();
 }
 
-fn spawn_backend(app: &tauri::AppHandle) -> Result<(CommandChild, watch::Receiver<Option<Handshake>>), String> {
+fn spawn_backend(app: &tauri::AppHandle) -> Result<(Sidecar, watch::Receiver<Option<Handshake>>), String> {
     let (tx, rx) = watch::channel(None);
+    let (running, ended) = mpsc::channel::<()>();
     let (mut events, child) = app
         .shell()
         .sidecar("untisd")
@@ -87,6 +107,7 @@ fn spawn_backend(app: &tauri::AppHandle) -> Result<(CommandChild, watch::Receive
         .map_err(|e| format!("could not start untisd: {e}"))?;
 
     tauri::async_runtime::spawn(async move {
+        let _running = running; // dropped at the end of this task
         let mut buf = String::new();
         let mut ready = false;
         let mut reason = None;
@@ -116,7 +137,7 @@ fn spawn_backend(app: &tauri::AppHandle) -> Result<(CommandChild, watch::Receive
             }
         }
     });
-    Ok((child, rx))
+    Ok((Sidecar { child, ended }, rx))
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -127,11 +148,11 @@ pub fn run() {
         .setup(|app| {
             let handle = app.handle();
             let backend = match spawn_backend(handle) {
-                Ok((child, info)) => Backend { info, child: Mutex::new(Some(child)) },
+                Ok((sidecar, info)) => Backend { info, sidecar: Mutex::new(Some(sidecar)) },
                 Err(err) => {
                     eprintln!("{err}");
                     let (_tx, info) = watch::channel(Some(Err(err)));
-                    Backend { info, child: Mutex::new(None) }
+                    Backend { info, sidecar: Mutex::new(None) }
                 }
             };
             app.manage(backend);
@@ -143,8 +164,9 @@ pub fn run() {
 
     app.run(|handle, event| {
         if let RunEvent::Exit = event {
-            if let Some(child) = handle.state::<Backend>().child.lock().unwrap().take() {
-                let _ = child.kill();
+            let sidecar = handle.state::<Backend>().sidecar.lock().unwrap().take();
+            if let Some(sidecar) = sidecar {
+                sidecar.stop();
             }
         }
     });

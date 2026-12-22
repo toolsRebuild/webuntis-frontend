@@ -5,7 +5,7 @@ import { h, replace } from "@/core/dom";
 import { icon } from "@/core/icons";
 import type { Scope } from "@/core/reactive";
 import { showLessonDetails, statusText } from "@/ui/lesson";
-import { assignColumns, clipGrid, effectiveGrid, linearAxis, mergeAdjacent, periodAxis, type Axis } from "./layout";
+import { assignColumns, clipGrid, clipLessons, effectiveGrid, linearAxis, mergeAdjacent, periodAxis, type Axis } from "./layout";
 
 type Mode = "week" | "day";
 
@@ -154,27 +154,38 @@ function filterLessons(ctx: AppContext, lessons: Lesson[]): Lesson[] {
   return out;
 }
 
-function buildAxis(ctx: AppContext, snap: Snapshot, lessons: Lesson[]): Axis {
+/** The axis and the lessons that have a place on it. */
+function buildAxis(ctx: AppContext, snap: Snapshot, lessons: Lesson[]): { axis: Axis; shown: Lesson[] } {
   if (opt<string>(ctx, "layout") === "proportional") {
     const times = lessons.flatMap((l) => [minutes(l.start), minutes(l.end)]);
     const gridTimes = snap.timeGrid.flatMap((p) => [minutes(p.start), minutes(p.end)]);
     const all = [...times, ...gridTimes];
     const start = all.length ? Math.min(...all) : 8 * 60;
     const end = all.length ? Math.max(...all) : 16 * 60;
-    return linearAxis(start, end, opt<number>(ctx, "pxPerMinute"));
+    return { axis: linearAxis(start, end, opt<number>(ctx, "pxPerMinute")), shown: lessons };
   }
-  const g = clipGrid(effectiveGrid(snap.timeGrid, lessons), opt<number>(ctx, "firstPeriod"), opt<number>(ctx, "lastPeriod"));
-  return periodAxis(g, opt<number>(ctx, "rowHeight"), opt<number>(ctx, "breakHeight"));
+  const grid = effectiveGrid(snap.timeGrid, lessons);
+  // Without a grid of the school the periods are numbered by the lessons at
+  // hand, so the same number means another time each day.
+  const limited = snap.timeGrid.length > 0;
+  const first = limited ? opt<number>(ctx, "firstPeriod") : 0;
+  const last = limited ? opt<number>(ctx, "lastPeriod") : 0;
+  return {
+    axis: periodAxis(clipGrid(grid, first, last), opt<number>(ctx, "rowHeight"), opt<number>(ctx, "breakHeight")),
+    shown: clipLessons(lessons, grid, first, last),
+  };
 }
 
 function buildGrid(ctx: AppContext, scope: Scope, snap: Snapshot, days: string[], mode: Mode): HTMLElement {
-  const lessons = filterLessons(ctx, ctx.display.visibleLessons(snap.lessons));
-  const axis = buildAxis(ctx, snap, lessons);
+  const all = filterLessons(ctx, ctx.display.visibleLessons(snap.lessons));
+  const { axis, shown: lessons } = buildAxis(ctx, snap, all);
   const now = today();
 
-  if (!lessons.length && !days.some((d) => holidayOn(d, snap.holidays))) {
-    return h("div", { class: "card empty" }, ctx.i18n.t("No lessons in this period."));
-  }
+  const empty = (text: string) => h("div", { class: "card empty" }, text);
+  const hidden = !lessons.length && all.some((l) => days.includes(l.date));
+  const note = hidden ? empty(ctx.i18n.t("All lessons are outside of the periods shown.")) : null;
+  // Holidays alone are worth a grid.
+  if (!lessons.length && !days.some((d) => holidayOn(d, snap.holidays))) return note ?? empty(ctx.i18n.t("No lessons in this period."));
 
   const timeCol = h(
     "div",
@@ -227,12 +238,13 @@ function buildGrid(ctx: AppContext, scope: Scope, snap: Snapshot, days: string[]
     return h("div", { class: "tt-col" }, head, body);
   });
 
-  return h(
+  const grid = h(
     "div",
     { class: ["tt-grid", opt<boolean>(ctx, "compact") && "compact"], style: { "--tt-font": String(opt<number>(ctx, "fontScale")) } },
     h("div", { class: "tt-col tt-time-col" }, h("div", { class: "tt-dayhead" }), timeCol),
     columns,
   );
+  return note ? h("div", null, note, grid) : grid;
 }
 
 function lessonCell(

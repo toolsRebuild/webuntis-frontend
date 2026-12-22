@@ -82,12 +82,22 @@ func TestProcess(t *testing.T) {
 	}
 	res.Body.Close()
 
-	// Closing stdin (the shell going away) must stop the process.
+	events, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/api/events?token=%s", hello.Port, hello.Token))
+	if err != nil || events.StatusCode != 200 {
+		t.Fatalf("events: %v %v", events, err)
+	}
+	defer events.Body.Close()
+
+	// Closing stdin (the shell going away) must stop the process. It must not
+	// wait for the event stream, which the shell would wait for in turn.
 	stdin.Close()
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
 	select {
-	case <-done:
+	case err := <-done:
+		if err != nil {
+			t.Errorf("untisd ended with %v", err)
+		}
 	case <-time.After(5 * time.Second):
 		cmd.Process.Kill()
 		t.Fatal("untisd did not exit after stdin closed")
