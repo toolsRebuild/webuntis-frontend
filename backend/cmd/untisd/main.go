@@ -206,13 +206,16 @@ func run() error {
 
 	srv := &http.Server{
 		Handler: handler, ReadHeaderTimeout: 10 * time.Second,
-		// Stopping ends the event streams and the CLI calls of requests.
+		// Stopping ends the event streams.
 		BaseContext: func(net.Listener) context.Context { return ctx },
 	}
 	var unused sync.Map // connections without a request so far
 	srv.ConnState = func(c net.Conn, state http.ConnState) {
 		if state == http.StateNew {
 			unused.Store(c, nil)
+			if ctx.Err() != nil { // accepted while stopping
+				_ = c.Close()
+			}
 			return
 		}
 		unused.Delete(c)

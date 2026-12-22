@@ -11,13 +11,8 @@ export async function saveNow(settings: SettingsStore): Promise<void> {
 
 /** Saves what was changed right before the page or the window is closed. */
 export async function saveOnClose(settings: SettingsStore): Promise<void> {
-  if (!("__TAURI_INTERNALS__" in window)) {
-    window.addEventListener("pagehide", () => settings.sendAll());
-    return;
-  }
-  // A reload does not close the window. It would cancel a request that starts
-  // only with pagehide, because keepalive is not available here.
-  window.addEventListener("beforeunload", () => settings.sendAll());
+  window.addEventListener("pagehide", () => settings.sendAll()); // also for a reload
+  if (!("__TAURI_INTERNALS__" in window)) return;
   // Closing the window ends the backend too. The window waits for this handler,
   // but not longer than CLOSE_TIMEOUT of the shell.
   const { getCurrentWindow } = await import("@tauri-apps/api/window");

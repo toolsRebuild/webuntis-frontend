@@ -80,7 +80,7 @@ export class ApiClient {
           ...(json !== undefined ? { "Content-Type": "application/json" } : {}),
         },
         body: json,
-        keepalive: survive && this.conn.baseUrl === location.origin && new Blob([json ?? ""]).size <= maxKeepalive,
+        keepalive: survive && new Blob([json ?? ""]).size <= maxKeepalive,
       });
     } catch (err) {
       throw new ApiError("network", `backend not reachable: ${(err as Error).message}`);

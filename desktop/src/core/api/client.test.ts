@@ -28,7 +28,7 @@ describe("ApiClient", () => {
     expect(init.body).toBe('{"ui":{"theme":"dark"}}');
   });
 
-  it("lets a settings patch outlive the page where the browser allows it", async () => {
+  it("lets a settings patch outlive the page unless it is too large", async () => {
     const fetch = mockFetch(200, {});
     const keepalive = async (c: ApiClient, patch: Record<string, unknown>) => {
       await c.patchSettings(patch);
@@ -37,8 +37,7 @@ describe("ApiClient", () => {
     const web = new ApiClient({ baseUrl: location.origin, token: "tok" });
     expect(await keepalive(web, { a: 1 })).toBe(true);
     expect(await keepalive(web, { a: "ü".repeat(40_000) })).toBe(false); // 80 kB
-    // the desktop app waits instead, see saveOnClose
-    expect(await keepalive(client, { a: 1 })).toBe(false);
+    expect(await keepalive(client, { a: 1 })).toBe(true); // the desktop app, for a reload
     await web.getSettings();
     expect((fetch.mock.lastCall as unknown as [string, RequestInit])[1].keepalive).toBe(false);
   });
@@ -101,6 +100,11 @@ describe("ApiClient", () => {
       vi.unstubAllGlobals();
     });
     const start = () => new ApiClient({ baseUrl: "http://127.0.0.1:1", token: "old" }).events(() => {});
+    const pass = async (ms: number) => {
+      await vi.advanceTimersByTimeAsync(ms);
+      await vi.dynamicImportSettled(); // the API of Tauri, which takes real time
+      await vi.advanceTimersByTimeAsync(0);
+    };
     const urls = () => Source.all.map((s) => s.url.replace("/api/events", ""));
 
     it("goes on at the new address when untisd was started again", async () => {
@@ -116,12 +120,12 @@ describe("ApiClient", () => {
       first.onerror();
       expect(first.close).toHaveBeenCalled(); // it would send the token to the old address again
       expect(shell).not.toHaveBeenCalled(); // the shell may not know yet
-      await vi.advanceTimersByTimeAsync(200);
+      await pass(200);
       expect(shell).toHaveBeenCalledTimes(1);
-      await vi.advanceTimersByTimeAsync(10_000);
+      await pass(10_000);
       expect(Source.all).toHaveLength(1); // not before untisd is ready
       ready({ port: 2, token: "new", version: "dev" });
-      await vi.advanceTimersByTimeAsync(0);
+      await pass(0);
       Source.all[1].onopen();
       expect(urls()).toEqual(["http://127.0.0.1:1?token=old", "http://127.0.0.1:2?token=new&since=7"]);
       expect(states).toEqual([true, false, true]);
@@ -135,14 +139,14 @@ describe("ApiClient", () => {
     it("does not try again and again without a pause", async () => {
       start();
       Source.all[0].onerror();
-      await vi.advanceTimersByTimeAsync(200);
+      await pass(200);
       Source.all[1].onerror();
-      await vi.advanceTimersByTimeAsync(2_900);
+      await pass(2_900);
       expect(Source.all).toHaveLength(2);
-      await vi.advanceTimersByTimeAsync(100);
+      await pass(100);
       Source.all[2].onopen(); // the next one is a new loss
       Source.all[2].onerror();
-      await vi.advanceTimersByTimeAsync(200);
+      await pass(200);
       expect(Source.all).toHaveLength(4);
     });
 
@@ -150,7 +154,7 @@ describe("ApiClient", () => {
       shell.mockRejectedValue("untisd keeps stopping");
       start();
       Source.all[0].onerror();
-      await vi.advanceTimersByTimeAsync(200);
+      await pass(200);
       expect(reload).toHaveBeenCalledTimes(1);
       expect(Source.all).toHaveLength(1);
     });
@@ -159,7 +163,7 @@ describe("ApiClient", () => {
       const stop = start();
       Source.all[0].onerror();
       stop();
-      await vi.advanceTimersByTimeAsync(5_000);
+      await pass(5_000);
       expect(Source.all).toHaveLength(1);
     });
   });
