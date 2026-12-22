@@ -159,7 +159,7 @@ fn start_backend(app: &tauri::AppHandle) {
 /// Runs the backend with `run` until it cannot be started or crashes too
 /// often, and returns why. None when the app is closing. Each start has a new
 /// address and token: the page asks for them when it loses the connection, and
-/// whoever takes the old address meanwhile learns nothing of use.
+/// sends nothing more to the old address, where any program could listen now.
 async fn supervise<F: Future<Output = Exit>>(run: impl Fn() -> F) -> Option<String> {
     let mut crashes = Vec::new();
     loop {

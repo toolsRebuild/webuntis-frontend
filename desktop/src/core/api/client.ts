@@ -65,14 +65,34 @@ export async function discoverConnection(): Promise<Connection> {
 
 /** Typed client for the untisd HTTP API. */
 export class ApiClient {
+  /** Set while the desktop shell starts a crashed untisd again. */
+  private away: Promise<void> | undefined;
+  /** Ends the requests to an address that is no longer valid. */
+  private left = new AbortController();
+
   constructor(private conn: Connection) {}
+
+  /** Asks the shell for the address of the untisd that runs now. */
+  private async findAgain(wait: number): Promise<void> {
+    await new Promise((resolve) => setTimeout(resolve, wait));
+    const conn = await discoverConnection();
+    if (conn.token === this.conn.token) return; // it was never gone
+    this.conn = conn;
+    this.left.abort();
+    this.left = new AbortController();
+  }
 
   /** With survive, the browser finishes the request even if the page is
    * closed right after it. */
   private async request<T>(method: string, path: string, body?: unknown, survive = false): Promise<T> {
     const json = body !== undefined ? JSON.stringify(body) : undefined;
     let res: Response;
+    let signal: AbortSignal;
     try {
+      // Another program could listen at the old address by now, and a login
+      // holds a password. (Only then: a page that closes has no time to wait.)
+      if (this.away) await this.away;
+      signal = this.left.signal;
       res = await fetch(this.conn.baseUrl + path, {
         method,
         headers: {
@@ -81,11 +101,13 @@ export class ApiClient {
         },
         body: json,
         keepalive: survive && new Blob([json ?? ""]).size <= maxKeepalive,
+        signal,
       });
     } catch (err) {
-      throw new ApiError("network", `backend not reachable: ${(err as Error).message}`);
+      throw new ApiError("network", `backend not reachable: ${err instanceof Error ? err.message : String(err)}`);
     }
     const data = await res.json().catch(() => null);
+    if (signal.aborted) throw new ApiError("network", "backend not reachable: it was started again");
     if (!res.ok) {
       const e = (data as { error?: { kind?: ErrorKind; message?: string } } | null)?.error;
       throw new ApiError(e?.kind ?? "internal", e?.message ?? res.statusText, res.status);
@@ -180,7 +202,8 @@ export class ApiClient {
    *
    * A lost connection comes back on its own. In a browser EventSource sees to
    * that. The desktop shell starts a crashed untisd at a new address, so there
-   * the page asks for it, which waits until that untisd is ready.
+   * the page asks for it, which waits until that untisd is ready. All other
+   * requests wait as well.
    */
   events(onEvent: (ev: BackendEvent) => void, onState?: (connected: boolean) => void, since?: string): () => void {
     const types: BackendEvent["type"][] = ["snapshot", "changes", "error", "settings", "provider", "update"];
@@ -214,15 +237,15 @@ export class ApiClient {
     };
     const openAgain = async () => {
       source.close();
-      await new Promise((resolve) => setTimeout(resolve, wait));
+      this.away = this.findAgain(wait);
       wait = reconnectNext;
-      if (stopped) return;
       try {
-        this.conn = await discoverConnection();
+        await this.away;
       } catch {
-        location.reload(); // the shell gave up: the start screen says why
-        return;
+        if (!stopped) location.reload(); // the shell gave up: the start screen says why
+        return; // still away, so that no request goes to the old address
       }
+      this.away = undefined;
       if (!stopped) open();
     };
     open();

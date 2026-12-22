@@ -159,11 +159,82 @@ describe("ApiClient", () => {
       expect(Source.all).toHaveLength(1);
     });
 
+    it("sends nothing to the old address while untisd is away", async () => {
+      let ready: (info: unknown) => void = () => {};
+      shell.mockReturnValue(new Promise((resolve) => (ready = resolve)));
+      const fetch = mockFetch(200, { who: "" });
+      const app = new ApiClient({ baseUrl: "http://127.0.0.1:1", token: "old" });
+      app.events(() => {});
+      Source.all[0].onerror();
+      const login = app.login({ password: "made-up" } as never);
+      await pass(5_000);
+      expect(fetch).not.toHaveBeenCalled(); // any program could listen there
+      ready({ port: 2, token: "new", version: "dev" });
+      await login;
+      expect((fetch.mock.lastCall as unknown as [string])[0]).toBe("http://127.0.0.1:2/api/setup/login");
+    });
+
+    it("gives up a request that the old address never answers", async () => {
+      const fetch = vi.fn((_: string, init: RequestInit) => new Promise((_, reject) => init.signal!.addEventListener("abort", () => reject(init.signal!.reason))));
+      vi.stubGlobal("fetch", fetch);
+      const app = new ApiClient({ baseUrl: "http://127.0.0.1:1", token: "old" });
+      app.events(() => {});
+      const failed = app.status().catch((err) => err.kind);
+      Source.all[0].onerror();
+      await pass(200);
+      expect(await failed).toBe("network");
+    });
+
+    it("does not take half an answer of the old address for a success", async () => {
+      let end: () => void = () => {};
+      vi.stubGlobal("fetch", async () => ({ ok: true, json: () => new Promise((_, reject) => (end = () => reject(new Error("cut off")))) }));
+      const app = new ApiClient({ baseUrl: "http://127.0.0.1:1", token: "old" });
+      app.events(() => {});
+      const failed = app.status().catch((err) => err.kind);
+      Source.all[0].onerror();
+      await pass(200);
+      end();
+      expect(await failed).toBe("network");
+    });
+
+    it("leaves requests alone when untisd was never gone", async () => {
+      shell.mockResolvedValue({ port: 1, token: "old", version: "dev" });
+      let signal: AbortSignal | null | undefined;
+      vi.stubGlobal("fetch", (_: string, init: RequestInit) => ((signal = init.signal), new Promise(() => {})));
+      const app = new ApiClient({ baseUrl: "http://127.0.0.1:1", token: "old" });
+      app.events(() => {});
+      void app.refresh();
+      Source.all[0].onerror();
+      await pass(200);
+      expect(Source.all).toHaveLength(2);
+      expect(signal?.aborted).toBe(false);
+    });
+
+    it("sends nothing any more when the shell gave up", async () => {
+      shell.mockRejectedValue("untisd keeps stopping");
+      const fetch = mockFetch(200, {});
+      const app = new ApiClient({ baseUrl: "http://127.0.0.1:1", token: "old" });
+      app.events(() => {});
+      Source.all[0].onerror();
+      await pass(200);
+      expect((await app.status().catch((err) => err)).message).toBe("backend not reachable: untisd keeps stopping");
+      expect(fetch).not.toHaveBeenCalled();
+    });
+
     it("stays closed", async () => {
       const stop = start();
       Source.all[0].onerror();
       stop();
       await pass(5_000);
+      expect(Source.all).toHaveLength(1);
+    });
+
+    it("leaves it to EventSource in a browser", async () => {
+      Reflect.deleteProperty(window, "__TAURI_INTERNALS__");
+      start();
+      Source.all[0].onerror();
+      await pass(5_000);
+      expect(Source.all[0].close).not.toHaveBeenCalled();
       expect(Source.all).toHaveLength(1);
     });
   });

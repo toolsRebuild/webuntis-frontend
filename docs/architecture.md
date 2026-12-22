@@ -93,14 +93,15 @@ cmd/untisd ──▶ api ──▶ service ──▶ provider ──┬──▶
 | POST | `/api/setup/login` | login dialog: `untis init --url … --username … --force` with the password on stdin; on success the source switches to the CLI |
 | GET | `/api/events` | server-sent events: `snapshot`, `changes`, `error`, `settings`, `provider`, `update`; `changes` carry an `id`, and the last 50 are sent again to a client that connects with `Last-Event-ID` or `?since=` |
 
-On start `untisd` prints `{"port", "token", "version"}` as its first
-line. The Tauri shell reads it and passes it to the frontend
-(`backend_info` command). When `untisd` crashes, the shell starts it again,
-always with a new address and token, because any other program could listen at
-the old one. The page asks for them when it loses the connection
-(`ApiClient.events`) and goes on without being loaded again. After more than
-five crashes in five minutes the shell gives up, and the start screen shows a
-Retry button (`retry_backend` command).
+On start `untisd` prints `{"port", "token", "version"}` as its first line. The
+Tauri shell reads it and passes it to the frontend (`backend_info` command).
+When `untisd` crashes, the shell starts it again, always with a new address
+and token, because any other program could listen at the old one. The page
+asks for them when it loses the connection (`ApiClient.events`) and goes on
+without being loaded again. Until then its other requests wait, so that
+nothing goes to the old address. After more than five crashes in five minutes
+the shell gives up, and the start screen shows a Retry button (`retry_backend`
+command).
 
 `-dev` fixes port 47800 for browser development and prints a link with the
 token; `-watch-stdin` stops the backend when the shell's pipe closes, which
@@ -189,7 +190,7 @@ the loopback interface.
 | `module.ts` | `ModuleDef` and the registry |
 | `schema.ts` | declarative settings fields |
 | `settings.ts` | settings store: instant local writes, batched merge patches (kept and sent again when a save fails), defaults |
-| `save-on-close.ts` | sends the last changes when the tab or the window is closed |
+| `save-on-close.ts` | sends the last changes when the tab or the window is closed or reloaded |
 | `tabs.ts` | picks one tab of the browser for what must happen only once |
 | `data.ts` | overview snapshot, on-demand windows, live updates |
 | `update.ts` | the updater's state for the update button and the status page |
