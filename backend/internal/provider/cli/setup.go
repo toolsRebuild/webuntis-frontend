@@ -138,6 +138,13 @@ func loggedInAs(out []byte) string {
 }
 
 func (s *Setup) exec(ctx context.Context, args []string, stdin []byte) (Result, error) {
+	if s.binary == "" {
+		done, err := waitForBuiltin(ctx)
+		if err != nil {
+			return Result{}, err
+		}
+		defer done()
+	}
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
 	res, err := s.run.RunInput(ctx, s.binary, args, stdin)

@@ -2,8 +2,11 @@ package cli
 
 import (
 	"context"
+	"errors"
 
 	"github.com/toolsRebuild/webuntis-scraper/go/untis"
+
+	"github.com/seesee010/webuntis-frontend/backend/internal/provider"
 )
 
 // LibRunner runs the untis code built into this program (the
@@ -29,6 +32,26 @@ func (l LibRunner) Run(ctx context.Context, name string, args []string) (Result,
 func (l LibRunner) RunInput(ctx context.Context, _ string, args []string, stdin []byte) (Result, error) {
 	res, err := l.runner().Run(ctx, args, stdin)
 	return Result{Stdout: res.Stdout, Stderr: res.Stderr, ExitCode: res.ExitCode}, err
+}
+
+// builtinTurn holds one call of the built-in untis at a time. The library has
+// one lock for the whole process as well, but in there the wait would count
+// towards the timeout of the call.
+var builtinTurn = make(chan struct{}, 1)
+
+// waitForBuiltin waits until no other call of the built-in untis runs. The
+// caller has to call done after its own one.
+func waitForBuiltin(ctx context.Context) (done func(), err error) {
+	select {
+	case builtinTurn <- struct{}{}:
+		return func() { <-builtinTurn }, nil
+	case <-ctx.Done():
+		msg := "the call of untis was cancelled"
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			msg = "another call of untis is still running"
+		}
+		return nil, &provider.Error{Kind: provider.KindCancelled, Msg: msg, Err: ctx.Err()}
+	}
 }
 
 // BuiltinVersion is the version of the built-in untis code.

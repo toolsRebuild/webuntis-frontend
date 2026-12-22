@@ -185,7 +185,11 @@ func run() error {
 	}
 	handler = api.LoopbackHostOnly(handler)
 
-	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{
+		Handler: handler, ReadHeaderTimeout: 10 * time.Second,
+		// Stopping ends the event streams and the CLI calls of requests.
+		BaseContext: func(net.Listener) context.Context { return ctx },
+	}
 
 	hello, _ := json.Marshal(map[string]any{
 		"port": ln.Addr().(*net.TCPAddr).Port, "token": *token, "version": version,
@@ -225,11 +229,10 @@ func run() error {
 			return err
 		}
 	}
-	stop() // ends the refresh loop and any running CLI call
+	stop() // ends the refresh loop, the event streams and the requests
 	grace := 3 * time.Second
 	if restarting {
-		// Only the event streams are still open, and they never finish.
-		grace = 500 * time.Millisecond
+		grace = 500 * time.Millisecond // the open tab waits for the new version
 	}
 	shutdown, cancel := context.WithTimeout(context.Background(), grace)
 	defer cancel()
@@ -237,8 +240,7 @@ func run() error {
 	if !restarting {
 		return err
 	}
-	// The event stream never ends on its own, so Shutdown times out;
-	// close what is left and start the new version on the same address.
+	// Close what is left and start the new version on the same address.
 	_ = srv.Close()
 	closeLink() // a successful reexec runs no deferred calls
 	exe := updater.Install().Exe
