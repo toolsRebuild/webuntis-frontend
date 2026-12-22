@@ -90,6 +90,15 @@ describe("shortcuts", () => {
     expect(run).toHaveBeenCalledOnce();
   });
 
+  it("are kept from the browser while a dialog is open", async () => {
+    await setup();
+    void openDialog("Lesson", "MATH");
+    // dispatchEvent returns false after preventDefault()
+    expect(press("k", { ctrlKey: true })).toBe(false);
+    expect(press("c", { ctrlKey: true })).toBe(true); // copying text
+    expect(press("r")).toBe(true);
+  });
+
   it("close the palette with the shortcut that opened it", async () => {
     await setup();
     press("k", { ctrlKey: true });
@@ -112,6 +121,16 @@ describe("shortcuts", () => {
     press("x");
     void openDialog("Lesson", "MATH");
     press("Escape");
+    document.querySelector("dialog")!.close();
+    press("y");
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("forget half a sequence when a text field of a dialog gets a key", async () => {
+    const { ctx, run } = await setup();
+    press("x");
+    openPalette(ctx);
+    press("Escape", {}, document.querySelector(".palette-input")!);
     document.querySelector("dialog")!.close();
     press("y");
     expect(run).not.toHaveBeenCalled();

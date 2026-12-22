@@ -26,7 +26,8 @@ export function bindings(ctx: AppContext): Map<string, CommandDef> {
 }
 
 /** A modal dialog covers the page, so shortcuts would act on something the
- * user does not see. Only the palette's own shortcut closes it again. */
+ * user does not see. Only the palette's own shortcut closes it again, if it
+ * is a single stroke with Ctrl or Cmd: others are typed into its text field. */
 function behindDialog(ctx: AppContext, stroke: string): boolean {
   return !!document.querySelector("dialog[open]") && !(paletteOpen() && bindings(ctx).get(stroke)?.id === "palette.open");
 }
@@ -121,9 +122,15 @@ export default defineModule({
     const onKey = (ev: KeyboardEvent) => {
       if (!ctx.settings.get<boolean>("keys.enabled") || ev.defaultPrevented) return;
       const stroke = strokeOf(ev);
+      const modified = stroke.startsWith("mod+");
+      if (behindDialog(ctx, stroke)) {
+        // The browser must not run its own shortcut instead, such as Ctrl+K
+        // for the address bar. Other keys belong to the dialog (Enter, Space).
+        if (modified && bindings(ctx).has(stroke)) ev.preventDefault();
+        return km.reset();
+      }
       // In text fields only shortcuts with a modifier count.
-      if (typingIn(ev.target) && !stroke.startsWith("mod+")) return;
-      if (behindDialog(ctx, stroke)) return km.reset();
+      if (typingIn(ev.target) && !modified) return;
       const res = km.feed(stroke);
       if (res.kind === "pending") ev.preventDefault();
       if (res.kind === "match" && (res.target.when?.(ctx) ?? true)) {
