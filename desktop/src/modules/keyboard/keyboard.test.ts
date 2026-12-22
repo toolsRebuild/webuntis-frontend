@@ -7,6 +7,7 @@ import { keybindingControl } from "@/modules/settings/controls";
 import { settle, testContext } from "@/test/ctx";
 import { snapshot } from "@/test/fixtures";
 import timetable from "@/modules/timetable";
+import { openDialog } from "@/ui/dialog";
 import keyboard, { bindings, conflicts } from "./index";
 import { openPalette, rankCommands } from "./palette";
 
@@ -70,6 +71,31 @@ describe("shortcuts", () => {
     ctx.settings.set("keys.enabled", false);
     press("z");
     expect(run).toHaveBeenCalledOnce();
+  });
+
+  it("rest while a dialog is open", async () => {
+    history.replaceState(null, "", "#/dashboard");
+    const { run } = await setup();
+    const closed = openDialog("Lesson", "MATH");
+    press("x");
+    press("y");
+    press("k", { ctrlKey: true });
+    expect(run).not.toHaveBeenCalled();
+    expect(document.querySelector("dialog.palette")).toBeNull();
+
+    document.querySelector("dialog")!.close();
+    await closed;
+    press("x");
+    press("y");
+    expect(run).toHaveBeenCalledOnce();
+  });
+
+  it("close the palette with the shortcut that opened it", async () => {
+    await setup();
+    press("k", { ctrlKey: true });
+    expect(document.querySelector("dialog.palette")).not.toBeNull();
+    press("k", { ctrlKey: true });
+    expect(document.querySelector("dialog.palette")).toBeNull();
   });
 
   it("report conflicts", async () => {

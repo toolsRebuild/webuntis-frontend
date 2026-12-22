@@ -9,6 +9,12 @@ import { keyCaps, keybindingControl } from "@/modules/settings/controls";
 import { openDialog } from "@/ui/dialog";
 import { openPalette, paletteOpen } from "./palette";
 
+/** A modal dialog covers the page, so shortcuts would act on something the
+ * user does not see. The palette's own shortcut closes it again. */
+function behindDialog(stroke: string): boolean {
+  return !!document.querySelector("dialog[open]") && !(paletteOpen() && stroke === "mod+k");
+}
+
 /** Where typing must not trigger single-key shortcuts. */
 function typingIn(target: EventTarget | null): boolean {
   const el = target as HTMLElement | null;
@@ -117,7 +123,7 @@ export default defineModule({
       const stroke = strokeOf(ev);
       // In text fields only shortcuts with a modifier count.
       if (typingIn(ev.target) && !stroke.startsWith("mod+")) return;
-      if (paletteOpen() && stroke !== "mod+k") return;
+      if (behindDialog(stroke)) return;
       const res = km.feed(stroke);
       if (res.kind === "pending") ev.preventDefault();
       if (res.kind === "match" && (res.target.when?.(ctx) ?? true)) {
