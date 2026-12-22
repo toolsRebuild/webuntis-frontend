@@ -47,6 +47,38 @@ describe("createApp", () => {
     vi.useRealTimers();
   });
 
+  it("keeps one message, although the reason names a new file every time", async () => {
+    vi.useFakeTimers();
+    const api = fakeApi(snapshot(), {});
+    let n = 0;
+    vi.mocked(api.patchSettings).mockImplementation(async () => {
+      throw new ApiError("internal", `write .settings-${++n}.json: no space left on device`, 500);
+    });
+    const ctx = await createApp(api, []);
+    ctx.settings.set("a", 1);
+    await vi.advanceTimersByTimeAsync(300);
+    const shown = ctx.toasts.items.get().map((t) => t.id);
+    expect(shown).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(ctx.toasts.items.get().map((t) => t.id)).toEqual(shown);
+    ctx.toasts.dismiss(shown[0]);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(ctx.toasts.items.get()).toEqual([]);
+    vi.useRealTimers();
+  });
+
+  it("loads what another window saved while this one was not connected", async () => {
+    const api = fakeApi(snapshot(), { list: ["1"] });
+    let state: (connected: boolean) => void = () => {};
+    vi.mocked(api.events).mockImplementation((_, fn) => ((state = fn!), () => {}));
+    const ctx = await createApp(api, []);
+    ctx.data.start();
+    state(false);
+    vi.mocked(api.getSettings).mockResolvedValue({ list: ["1", "2"] }); // the other window
+    state(true);
+    await vi.waitFor(() => expect(ctx.settings.get("list")).toEqual(["1", "2"]));
+  });
+
   it("saves what is waiting as soon as the backend is back", async () => {
     vi.useFakeTimers();
     const api = fakeApi(snapshot(), {});

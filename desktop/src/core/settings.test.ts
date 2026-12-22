@@ -292,6 +292,47 @@ describe("SettingsStore", () => {
     expect(patches.at(-1)).toEqual({ c: 3, d: 4 });
   });
 
+  it("tries again soon when something changes during a failing attempt", async () => {
+    vi.useFakeTimers();
+    const { api } = fakeApi({});
+    const patch = vi.mocked(api.patchSettings).mockImplementation(async () => {
+      await new Promise((r) => setTimeout(r, 200)); // it takes a while to fail
+      throw new ApiError("unauthorized", "wrong token", 401);
+    });
+    const s = new SettingsStore(api);
+    await s.load();
+    s.set("a", 1);
+    await vi.advanceTimersByTimeAsync(300);
+    while (patch.mock.calls.length < 7) await vi.advanceTimersByTimeAsync(100);
+    s.set("b", 1);
+    await vi.advanceTimersByTimeAsync(2_500);
+    expect(patch).toHaveBeenCalledTimes(8);
+    vi.useRealTimers();
+  });
+
+  it("does not reload again after every save", async () => {
+    const { api } = fakeApi({});
+    const s = new SettingsStore(api);
+    await s.reload();
+    s.set("a", 1);
+    await s.flush();
+    expect(api.getSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not replace a change that is made and saved during the reload", async () => {
+    const { api } = fakeApi({ a: 0 });
+    const s = new SettingsStore(api);
+    await s.load();
+    let answer!: () => void;
+    vi.mocked(api.getSettings).mockImplementationOnce(() => new Promise((resolve) => (answer = () => resolve({ a: 0 })))).mockResolvedValue({ a: 1 });
+    const reload = s.reload();
+    s.set("a", 1);
+    await s.flush();
+    answer();
+    await reload;
+    expect(s.get("a")).toBe(1);
+  });
+
   it("does not replace a change that is made during the reload", async () => {
     const { api } = fakeApi({ a: 0 });
     const s = new SettingsStore(api);

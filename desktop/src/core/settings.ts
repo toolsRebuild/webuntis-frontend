@@ -79,6 +79,7 @@ export class SettingsStore {
   private sending = false;
   private sent: Promise<void> = Promise.resolve();
   private retryDelay = 0;
+  private edits = 0;
   /** Something changed elsewhere while own changes were waiting. */
   private outdated = false;
   private readonly failingSig = new Signal<string | null>(null);
@@ -136,6 +137,7 @@ export class SettingsStore {
 
   /** Sets a value; undefined or null resets it to its default. */
   set(path: Path, value: unknown): void {
+    this.edits++;
     this.doc.set(setPath(this.doc.get(), path, value));
     this.pending = combinePatches(this.pending, patchFor(path, value ?? null));
     clearTimeout(this.timer);
@@ -195,6 +197,8 @@ export class SettingsStore {
           await this.api.patchSettings(patch);
         } catch (err) {
           if (!refused(err)) {
+            // A change made during this attempt has not been tried yet.
+            if (Object.keys(this.pending).length > 0) this.retryDelay = 0;
             this.retryDelay = Math.min(Math.max(this.retryDelay * 2, 2_000), 60_000);
             clearTimeout(this.timer);
             this.timer = setTimeout(() => void this.flush(), this.retryDelay);
@@ -232,8 +236,9 @@ export class SettingsStore {
   async reload(): Promise<void> {
     this.outdated = true;
     if (this.unsaved()) return;
+    const edits = this.edits;
     const doc = await this.api.getSettings();
-    if (this.unsaved()) return; // changed in the meantime
+    if (edits !== this.edits) return this.reload(); // changed in the meantime
     this.outdated = false;
     this.doc.set(doc);
   }
