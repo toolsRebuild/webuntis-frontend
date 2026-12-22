@@ -1,7 +1,13 @@
 version: 2
 
-# One pull request per kind and month. The labels must exist: Dependabot
-# would create its own ones otherwise.
+# One pull request per kind and month. Major versions of npm and Rust packages
+# come one by one: a single one that breaks something would block all others.
+#
+# The npm and the Rust half of Tauri and its plugins must have the same minor
+# version, or the desktop app does not build. Dependabot cannot update both in
+# one pull request, so that is done by hand.
+#
+# Listed labels replace the ones Dependabot would create.
 updates:
   - package-ecosystem: github-actions
     directory: /
@@ -18,12 +24,18 @@ updates:
   - package-ecosystem: npm
     directory: /desktop
     schedule: { interval: monthly }
-    groups: { npm: { patterns: ["*"] } }
+    groups: { npm: { patterns: ["*"], update-types: [minor, patch] } }
+    ignore:
+      - dependency-name: "@tauri-apps/*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
     commit-message: { prefix: frontend }
     labels: [build, frontend]
   - package-ecosystem: cargo
     directory: /desktop/src-tauri
     schedule: { interval: monthly }
-    groups: { cargo: { patterns: ["*"] } }
+    groups: { cargo: { patterns: ["*"], update-types: [minor, patch] } }
+    ignore:
+      - dependency-name: "tauri*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
     commit-message: { prefix: desktop }
     labels: [build, desktop]
