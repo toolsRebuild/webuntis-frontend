@@ -3,10 +3,14 @@ package main
 import (
 	"fmt"
 	"html"
+	"net"
 	"net/url"
 	"os"
 	"runtime"
 )
+
+// webBase is the address of the web edition when untisd listens on addr.
+func webBase(addr net.Addr) string { return "http://" + addr.String() + "/" }
 
 // pageLink is the address of the interface at base with the API token.
 // Browsers do not send the part after # to the server.

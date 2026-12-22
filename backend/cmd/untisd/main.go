@@ -197,7 +197,7 @@ func run() error {
 		fmt.Fprintln(os.Stderr, "untisd: with 'make dev' running, open", pageLink(devPage, *token))
 	}
 	if *web {
-		link := pageLink("http://"+ln.Addr().String()+"/", *token)
+		link := pageLink(webBase(ln.Addr()), *token)
 		fmt.Fprintln(os.Stderr, "untisd: web interface at", link)
 		fmt.Fprintln(os.Stderr, "untisd: keep this address to yourself, it gives access to your data")
 		if !*noBrowser {

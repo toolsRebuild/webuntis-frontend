@@ -2,7 +2,7 @@
 //
 // untisd never puts the token into a page it serves: any user of the
 // machine can request that page. The user's own browser gets the token
-// from the link untisd opens and prints, http://127.0.0.1:PORT/#token=….
+// from the link untisd opens and prints, http://ADDRESS:PORT/#token=….
 // The part after # is not sent to the server.
 
 const KEY = "untis.token";

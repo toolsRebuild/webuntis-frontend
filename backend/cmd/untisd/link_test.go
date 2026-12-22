@@ -1,11 +1,23 @@
 package main
 
 import (
+	"net"
 	"os"
 	"runtime"
 	"strings"
 	"testing"
 )
+
+func TestWebBase(t *testing.T) {
+	for want, ip := range map[string]net.IP{
+		"http://127.0.0.2:8080/": net.IPv4(127, 0, 0, 2),
+		"http://[::1]:8080/":     net.IPv6loopback,
+	} {
+		if got := webBase(&net.TCPAddr{IP: ip, Port: 8080}); got != want {
+			t.Errorf("got %s, want %s", got, want)
+		}
+	}
+}
 
 func TestPageLink(t *testing.T) {
 	if got, want := pageLink("http://127.0.0.1:1/", "a&b"), "http://127.0.0.1:1/#token=a%26b"; got != want {
