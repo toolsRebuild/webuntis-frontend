@@ -53,6 +53,7 @@ export default defineModule({
             { value: "cli", label: "untis CLI" },
           ],
         },
+        // The backend has the same limits, see settings/backend.go.
         {
           key: "backend.refreshMinutes",
           type: "number",
