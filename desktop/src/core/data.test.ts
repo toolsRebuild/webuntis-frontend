@@ -39,6 +39,10 @@ function deferred<T>() {
 /** A snapshot told apart by its provider name. */
 const from = (provider: string) => snapshot({ meta: { ...snapshot().meta, provider } });
 
+/** The same for snapshots of other days, and the event that announces them. */
+const days = (provider: string, to: string, start = "2026-10-01") => snapshot({ meta: { ...snapshot().meta, provider, from: start, to } });
+const moved = (to: string, start = "2026-10-01"): BackendEvent => ({ type: "snapshot", at: "", data: { from: start, to } });
+
 /** An api.overview that answers each call only when the test says so. */
 function controlledOverview() {
   const calls: ReturnType<typeof deferred<ReturnType<typeof snapshot>>>[] = [];
@@ -247,20 +251,66 @@ describe("DataService", () => {
   });
 
   it.each(["answer", "failure"])("drops the %s of a fresh load for days that are no longer shown", async (kind) => {
-    const days = (provider: string, to: string) => snapshot({ meta: { ...snapshot().meta, provider, from: "2026-10-01", to } });
     const { overview, calls } = controlledOverview();
     const { data, emit } = setup({ overview });
     data.start();
     calls[0].resolve(days("start", "2026-12-01"));
     await tick();
     const retry = data.loadOverview(true);
-    emit({ type: "snapshot", at: "", data: { from: "2026-10-01", to: "2027-01-01" } }); // "Days ahead" was changed
+    emit(moved("2027-01-01")); // "Days ahead" was changed
     calls[2].resolve(days("new", "2027-01-01"));
     await tick();
     if (kind === "answer") calls[1].resolve(days("old", "2026-12-01"));
     else calls[1].reject(new ApiError("unreachable", "timeout", 502));
     await retry;
     expect([data.overview.get()?.meta.provider, data.error.get()]).toEqual(["new", null]);
+  });
+
+  it.each(["answer", "failure"])("drops the %s of Retry for the old days on an empty page", async (kind) => {
+    const { overview, calls } = controlledOverview();
+    const { data, emit } = setup({ overview });
+    data.start();
+    calls[0].reject(new ApiError("unreachable", "timeout", 502)); // nothing is shown yet
+    await tick();
+    const retry = data.loadOverview(true);
+    emit(moved("2026-12-01", "2026-09-01")); // "Days back" was changed
+    calls[2].resolve(days("new", "2026-12-01", "2026-09-01"));
+    await tick();
+    if (kind === "answer") calls[1].resolve(days("old", "2026-12-01"));
+    else calls[1].reject(new ApiError("unreachable", "timeout", 502));
+    await retry;
+    expect([data.overview.get()?.meta.provider, data.error.get()]).toEqual(["new", null]);
+  });
+
+  it("shows the answer of Retry when its days are shown again", async () => {
+    const { overview, calls } = controlledOverview();
+    const { data, emit } = setup({ overview });
+    data.start();
+    calls[0].resolve(days("cached", "2026-12-01"));
+    await tick();
+    const retry = data.loadOverview(true);
+    emit(moved("2027-01-01"));
+    calls[2].resolve(days("other", "2027-01-01"));
+    await tick();
+    emit(moved("2026-12-01")); // changed back, answered from the cache
+    calls[3].resolve(days("cached", "2026-12-01"));
+    await tick();
+    calls[1].resolve(days("fresh", "2026-12-01"));
+    await retry;
+    expect(data.overview.get()?.meta.provider).toBe("fresh");
+  });
+
+  it("keeps the failure of Retry after an event for the same days", async () => {
+    const { overview, calls } = controlledOverview();
+    const { data, emit } = setup({ overview });
+    data.start();
+    calls[0].resolve(days("cached", "2026-12-01"));
+    await tick();
+    const retry = data.loadOverview(true);
+    emit(moved("2026-12-01"));
+    calls[1].reject(new ApiError("unreachable", "timeout", 502));
+    await retry;
+    expect(data.error.get()?.message).toBe("timeout");
   });
 
   it("drops a fresh answer of the old source after a switch", async () => {

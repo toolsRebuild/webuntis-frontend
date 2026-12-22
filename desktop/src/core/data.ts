@@ -44,12 +44,13 @@ export class DataService {
   // answered in any order. They are numbered as they start, so that an older
   // answer never replaces a newer one. A fresh one comes from WebUntis and only
   // counts as older than other fresh ones: untisd answers the rest from its
-  // cache at once, however late they start. That is not true once the window
-  // has moved, see dropOldWindow().
+  // cache at once, however late they start. That is not true once the days to
+  // load have changed, see windowMoved() and show().
   private started = 0;
   private shown = 0;
   private shownFresh = 0;
   private failed = 0;
+  private moved = 0;
   private running = 0;
 
   constructor(
@@ -85,7 +86,7 @@ export class DataService {
             // Published after every successful background refresh, which also
             // moves lastRefresh/nextRefresh and clears lastError.
             this.invalidate();
-            this.dropOldWindow(ev.data as Partial<Snapshot["meta"]> | undefined);
+            this.windowMoved(ev.data as Partial<Snapshot["meta"]> | undefined);
             void this.loadOverview();
             void this.loadStatus();
             break;
@@ -146,12 +147,11 @@ export class DataService {
   }
 
   /**
-   * After a change of the days to load, or at midnight: fresh loads that are
-   * still running asked WebUntis for the old days.
+   * After a change of the days to load, or at midnight: a load that started
+   * before may have asked for the old days, so why it fails is of no interest.
    */
-  private dropOldWindow(now: Partial<Snapshot["meta"]> | undefined): void {
-    const meta = this.overviewSig.get()?.meta;
-    if (now && meta && (now.from !== meta.from || now.to !== meta.to)) this.shownFresh = ++this.started;
+  private windowMoved(now: Partial<Snapshot["meta"]> | undefined): void {
+    if (now && !sameDays(now, this.overviewSig.get()?.meta)) this.moved = ++this.started;
   }
 
   private outdated(n: number, fresh: boolean): boolean {
@@ -161,6 +161,8 @@ export class DataService {
   /** Shows the answer to load n, unless a newer one is there. */
   private show(n: number, fresh: boolean, snap: Snapshot): void {
     if (this.outdated(n, fresh)) return;
+    const now = this.overviewSig.get()?.meta;
+    if (n < this.shown && now && !sameDays(snap.meta, now)) return; // for the old days
     this.shown = Math.max(this.shown, n);
     if (fresh) this.shownFresh = n;
     this.overviewSig.set(snap);
@@ -169,7 +171,7 @@ export class DataService {
 
   /** Shows why load n failed. Older data may still arrive and is shown then. */
   private fail(n: number, fresh: boolean, err: unknown): void {
-    if (this.outdated(n, fresh)) return;
+    if (this.outdated(n, fresh) || n < this.moved) return;
     this.failed = Math.max(this.failed, n);
     this.errorSig.set(toErrorInfo(err));
   }
@@ -219,6 +221,10 @@ export class DataService {
   who(code: string) {
     return this.api.who(code);
   }
+}
+
+function sameDays(a: Partial<Snapshot["meta"]>, b: Partial<Snapshot["meta"]> | undefined): boolean {
+  return a.from === b?.from && a.to === b?.to;
 }
 
 export function toErrorInfo(err: unknown): ErrorInfo {
