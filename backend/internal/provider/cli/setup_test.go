@@ -47,6 +47,19 @@ func TestSchoolsRunsTheListSearch(t *testing.T) {
 	}
 }
 
+func TestSetupTellsACancelledCallFromASlowOne(t *testing.T) {
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	slow, cancel := context.WithTimeout(context.Background(), 0)
+	defer cancel()
+	for want, ctx := range map[string]context.Context{"was cancelled": cancelled, "did not answer in time": slow} {
+		_, err := NewSetup(Config{}, &fakeInput{err: ctx.Err()}).Schools(ctx, "Muster Schule")
+		if provider.KindOf(err) != provider.KindCancelled || !strings.Contains(err.Error(), want) {
+			t.Errorf("got %v, want %q", err, want)
+		}
+	}
+}
+
 func TestSchoolsErrors(t *testing.T) {
 	cases := []struct {
 		res  Result

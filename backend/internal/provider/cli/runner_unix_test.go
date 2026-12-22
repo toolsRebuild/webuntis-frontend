@@ -46,7 +46,7 @@ func TestTimeoutKillsAProgramThatIgnoresIt(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	_, err := ExecRunner{}.Run(ctx, "sh", []string{"-c", "trap '' TERM; while :; do sleep 0.05; done"})
+	_, err := ExecRunner{}.Run(ctx, "sh", []string{"-c", "trap '' TERM; (while :; do sleep 0.05; done) & while :; do sleep 0.05; done"})
 	if took := time.Since(start); !errors.Is(err, context.DeadlineExceeded) || took >= killDelay {
 		t.Errorf("got %v after %v, want the timeout in less than %v", err, took, killDelay)
 	}

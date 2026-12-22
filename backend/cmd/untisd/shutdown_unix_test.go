@@ -33,11 +33,16 @@ func TestStopEndsTheCLI(t *testing.T) {
 		"stdin closed":    func(_ *os.Process, stdin io.Closer) error { return stdin.Close() },
 		"terminated":      func(p *os.Process, _ io.Closer) error { return p.Signal(syscall.SIGTERM) },
 		"terminal closed": func(p *os.Process, _ io.Closer) error { return p.Signal(syscall.SIGHUP) },
+		"a second signal": func(p *os.Process, _ io.Closer) error { // as from a closing bash
+			_ = p.Signal(syscall.SIGHUP)
+			time.Sleep(200 * time.Millisecond)
+			return p.Signal(syscall.SIGHUP)
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
 			pidFile, fake, conf := filepath.Join(dir, "pid"), filepath.Join(dir, "untis"), filepath.Join(dir, "settings.json")
-			script := "#!/bin/sh\necho $$ > '" + pidFile + ".new' && mv '" + pidFile + ".new' '" + pidFile + "'\nexec sleep 30\n"
+			script := "#!/bin/sh\necho $$ > '" + pidFile + ".new' && mv '" + pidFile + ".new' '" + pidFile + "'\ntrap '' TERM\nwhile :; do sleep 0.1; done\n"
 			if err := os.WriteFile(fake, []byte(script), 0o700); err != nil {
 				t.Fatal(err)
 			}

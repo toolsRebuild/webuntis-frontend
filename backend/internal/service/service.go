@@ -181,7 +181,7 @@ func (s *Service) Snapshot(ctx context.Context, q provider.Query) (*domain.Snaps
 	// The call is shared, so it must not die with one caller: an HTTP request
 	// that goes away (window closed, reload) would otherwise cancel the CLI for
 	// everyone waiting on it, including the background refresh, which then
-	// reports "untis did not answer in time" for a perfectly healthy backend.
+	// reports a cancelled call for a perfectly healthy backend.
 	// Values are kept; the provider applies its own timeout.
 	c.snap, c.err = s.call(context.WithoutCancel(ctx), prov, q)
 

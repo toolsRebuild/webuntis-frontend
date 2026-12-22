@@ -148,7 +148,9 @@ func run() error {
 	if !signal.Ignored(syscall.SIGHUP) { // nohup ignores it
 		signals = append(signals, syscall.SIGHUP) // the terminal was closed
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), signals...)
+	ctx, unnotify := signal.NotifyContext(context.Background(), signals...)
+	defer unnotify() // not earlier: a second signal would end untisd before the CLI
+	ctx, stop := context.WithCancel(ctx)
 	defer stop()
 	if *watchStdin {
 		ctx = exitWithStdin(ctx)
@@ -233,15 +235,17 @@ func run() error {
 			return err
 		}
 	}
-	stop() // ends the refresh loop, the event streams and the requests
-	calls, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	stop()                                                                    // ends the refresh loop, the event streams and the requests
+	calls, cancel := context.WithTimeout(context.Background(), 4*time.Second) // see killDelay
 	defer cancel()
 	if err := svc.Shutdown(calls); err != nil {
 		log.Warn("a call of untis is still running", "err", err)
 	}
 	grace := 3 * time.Second
 	if restarting {
-		grace = 500 * time.Millisecond // the open tab waits for the new version
+		// The open tab waits for the new version. A CLI call of a request needs
+		// up to a second to end, and nobody would end it after the restart.
+		grace = 1500 * time.Millisecond
 	}
 	requests, cancel := context.WithTimeout(context.Background(), grace)
 	defer cancel()

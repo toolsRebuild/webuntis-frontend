@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -17,6 +18,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -83,6 +87,14 @@ func TestWebEditionUpdatesItself(t *testing.T) {
 		_, _ = w.Write(data)
 	}))
 	defer releases.Close()
+
+	// A program that stands in for untis: a lookup never ends by itself.
+	other := t.TempDir()
+	fake, pidFile := filepath.Join(other, "untis"), filepath.Join(other, "pid")
+	script := "#!/bin/sh\ncase \"$*\" in *--who*) ;; *) exit 2 ;; esac\ntrap '' TERM\necho $$ > '" + pidFile + ".new' && mv '" + pidFile + ".new' '" + pidFile + "'\nwhile :; do sleep 0.05; done\n"
+	if err := os.WriteFile(fake, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
 
 	cmd := exec.Command(bin, "-web", "-no-browser", "-settings", filepath.Join(dir, "settings.json"))
 	cmd.Env = append(os.Environ(), update.SourceEnv+"="+releases.URL)
@@ -160,6 +172,34 @@ func TestWebEditionUpdatesItself(t *testing.T) {
 		t.Errorf("version before the restart: %q", health.Version)
 	}
 
+	patch := func(provider string) {
+		t.Helper()
+		doc, _ := json.Marshal(map[string]any{"backend": map[string]any{"provider": provider, "cli": map[string]any{"binary": fake}}})
+		req, _ := http.NewRequest("PATCH", base+"/api/settings", bytes.NewReader(doc))
+		req.Header.Set("Authorization", "Bearer "+hello.Token)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil || res.StatusCode != http.StatusOK {
+			t.Fatalf("settings: %v %v", res, err)
+		}
+		res.Body.Close()
+	}
+	patch("cli")
+	go func() {
+		req, _ := http.NewRequest("GET", base+"/api/who?code=XX", nil)
+		req.Header.Set("Authorization", "Bearer "+hello.Token)
+		if res, err := http.DefaultClient.Do(req); err == nil {
+			res.Body.Close()
+		}
+	}()
+	lookup := 0
+	for deadline = time.Now().Add(10 * time.Second); lookup == 0; time.Sleep(10 * time.Millisecond) {
+		if data, err := os.ReadFile(pidFile); err == nil {
+			lookup, _ = strconv.Atoi(strings.TrimSpace(string(data)))
+		} else if time.Now().After(deadline) {
+			t.Fatal("the lookup did not start")
+		}
+	}
+
 	if code := call("POST", "/api/update/restart", nil); code != http.StatusAccepted {
 		t.Fatalf("restart: %d", code)
 	}
@@ -187,6 +227,11 @@ func TestWebEditionUpdatesItself(t *testing.T) {
 	if health.Version != "1.1.0" {
 		t.Fatalf("version after the restart: %q", health.Version)
 	}
+	if err := syscall.Kill(lookup, 0); !errors.Is(err, syscall.ESRCH) {
+		t.Errorf("the CLI outlived the restart (%v)", err)
+		_ = syscall.Kill(lookup, syscall.SIGKILL)
+	}
+	patch("sample")
 	var after update.Status
 	if code := call("GET", "/api/update", &after); code != 200 || after.Current != "1.1.0" || after.State != update.StateIdle || after.Result != nil {
 		t.Errorf("updater after the restart: %d %+v", code, after)
