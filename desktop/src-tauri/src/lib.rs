@@ -7,15 +7,15 @@
 //! in the backend and the TypeScript frontend.
 
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 use std::future::Future;
 use std::sync::{mpsc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tauri::{Manager, RunEvent, State, WindowEvent};
 use tauri_plugin_shell::process::{CommandChild, CommandEvent};
 use tauri_plugin_shell::ShellExt;
 use tokio::sync::mpsc::Receiver;
 use tokio::sync::watch;
+use tokio::time::Instant;
 
 /// Connection details printed by `untisd` as its first stdout line.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -61,14 +61,10 @@ fn exited_early(code: Option<i32>, reason: Option<String>) -> String {
 const MAX_CRASHES: usize = 5;
 const CRASH_WINDOW: Duration = Duration::from_secs(5 * 60);
 
-/// After a longer time without a backend it gets a new address and token. The
-/// page tries the old address again after three seconds and sends its token
-/// there, so another program that takes the port would get to know it.
-const MAX_RESUME: Duration = Duration::from_secs(3);
-
-/// How long to wait before the next start after these crashes (the last one
-/// included), or None to give up. Forgets those that are too long ago.
+/// Notes a crash and returns how long to wait before the next start, or None
+/// to give up. Forgets the crashes that are too long ago.
 fn restart_delay(crashes: &mut Vec<Instant>, now: Instant) -> Option<Duration> {
+    crashes.push(now);
     crashes.retain(|t| now.duration_since(*t) < CRASH_WINDOW);
     (crashes.len() <= MAX_CRASHES).then(|| Duration::from_millis(250) * 2u32.pow(crashes.len() as u32))
 }
@@ -150,8 +146,7 @@ fn start_backend(app: &tauri::AppHandle) {
     state.info.send_replace(None);
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        let run = |start| run_backend(&app, start);
-        if let Some(err) = supervise(run, || reload_page(&app)).await {
+        if let Some(err) = supervise(|| run_backend(&app)).await {
             eprintln!("{err}");
             let state = app.state::<Backend>();
             // In this order: a retry must not be overwritten by the error.
@@ -161,65 +156,25 @@ fn start_backend(app: &tauri::AppHandle) {
     });
 }
 
-/// How to start the backend.
-#[derive(Clone, Debug)]
-enum Start {
-    First,
-    /// At the address and with the token that the open page knows. It goes on
-    /// by itself as soon as the backend is back.
-    Resume(BackendInfo),
-    /// At a new address. The open page has to be loaded again.
-    Moved,
-}
-
 /// Runs the backend with `run` until it cannot be started or crashes too
-/// often, and returns why. None when the app is closing. `reload` loads the
-/// open page again, which then shows the start screen with the error.
-async fn supervise<F: Future<Output = Exit>>(run: impl Fn(Start) -> F, reload: impl Fn()) -> Option<String> {
+/// often, and returns why. None when the app is closing. Each start has a new
+/// address and token: the page asks for them when it loses the connection, and
+/// whoever takes the old address meanwhile learns nothing of use.
+async fn supervise<F: Future<Output = Exit>>(run: impl Fn() -> F) -> Option<String> {
     let mut crashes = Vec::new();
-    let mut start = Start::First;
-    // Since when the page may have been without a backend. Several short pauses
-    // add up if it could not connect in between.
-    let mut away = tokio::time::Instant::now();
     loop {
-        let started = tokio::time::Instant::now();
-        let mut exit = run(start.clone()).await;
-        if let (Start::Resume(_), Exit::Early(err)) = (&start, &exit) {
-            eprintln!("{err}; trying another address");
-            exit = run(Start::Moved).await;
-        }
-        match exit {
+        match run().await {
             Exit::Closing => return None,
-            Exit::Early(err) => {
-                if !matches!(start, Start::First) {
-                    reload();
-                }
-                return Some(err);
-            }
-            Exit::Crashed(info, reason) => {
-                let now = Instant::now();
-                crashes.push(now);
-                let Some(delay) = restart_delay(&mut crashes, now) else {
-                    reload();
+            Exit::Early(err) => return Some(err),
+            Exit::Crashed(reason) => {
+                let Some(delay) = restart_delay(&mut crashes, Instant::now()) else {
                     return Some(match reason {
                         Some(reason) => format!("untisd keeps stopping: {reason}"),
                         None => "untisd keeps stopping".into(),
                     });
                 };
-                if started.elapsed() > MAX_RESUME {
-                    away = tokio::time::Instant::now(); // long enough for the page to connect
-                }
-                start = if away.elapsed() + delay < MAX_RESUME { Start::Resume(info) } else { Start::Moved };
                 tokio::time::sleep(delay).await;
             }
-        }
-    }
-}
-
-fn reload_page(app: &tauri::AppHandle) {
-    for window in app.webview_windows().values() {
-        if let Err(err) = window.eval("location.reload()") {
-            eprintln!("could not reload the page: {err}");
         }
     }
 }
@@ -229,13 +184,13 @@ enum Exit {
     /// Before its handshake, with the reason. It would do so again.
     Early(String),
     /// After it was ready, with the reason if it gave one.
-    Crashed(BackendInfo, Option<String>),
+    Crashed(Option<String>),
     /// Together with the app.
     Closing,
 }
 
 /// Runs the backend once and publishes its handshake.
-async fn run_backend(app: &tauri::AppHandle, start: Start) -> Exit {
+async fn run_backend(app: &tauri::AppHandle) -> Exit {
     let state = app.state::<Backend>();
     let (_running, ended) = mpsc::channel::<()>(); // dropped when this run is over
     let mut events = {
@@ -243,7 +198,7 @@ async fn run_backend(app: &tauri::AppHandle, start: Start) -> Exit {
         if process.closing {
             return Exit::Closing;
         }
-        match spawn_backend(app, &start) {
+        match spawn_backend(app) {
             Ok((events, child)) => {
                 process.sidecar = Some(Sidecar { child, ended });
                 events
@@ -253,20 +208,17 @@ async fn run_backend(app: &tauri::AppHandle, start: Start) -> Exit {
     };
 
     let mut buf = String::new();
-    let mut info = None;
+    let mut ready = false;
     let mut reason = None;
     let mut code = None;
     while let Some(ev) = events.recv().await {
         match ev {
-            CommandEvent::Stdout(bytes) if info.is_none() => {
+            CommandEvent::Stdout(bytes) if !ready => {
                 buf.push_str(&String::from_utf8_lossy(&bytes));
                 match parse_handshake(&buf) {
                     Some(Ok(parsed)) => {
-                        info = Some(parsed.clone());
+                        ready = true;
                         state.info.send_replace(Some(Ok(parsed)));
-                        if let Start::Moved = start {
-                            reload_page(app);
-                        }
                     }
                     Some(Err(err)) => {
                         // Not our backend, or a broken one.
@@ -295,35 +247,24 @@ async fn run_backend(app: &tauri::AppHandle, start: Start) -> Exit {
 
     let mut process = state.process.lock().unwrap();
     process.sidecar = None;
-    match info {
-        _ if process.closing => Exit::Closing,
-        Some(info) => {
-            state.info.send_replace(None); // whoever asks waits for the next start
-            Exit::Crashed(info, reason)
-        }
-        None => Exit::Early(exited_early(code, reason)),
+    if process.closing {
+        return Exit::Closing;
     }
+    if !ready {
+        return Exit::Early(exited_early(code, reason));
+    }
+    state.info.send_replace(None); // whoever asks waits for the next start
+    Exit::Crashed(reason)
 }
 
-/// Tells the backend to take over an address and token. Not as arguments, which
-/// other users of the machine can read.
-fn resume_env(start: &Start) -> HashMap<String, String> {
-    let Start::Resume(info) = start else { return HashMap::new() };
-    HashMap::from([
-        ("UNTISD_RESUME_ADDR".into(), format!("127.0.0.1:{}", info.port)),
-        ("UNTISD_RESUME_TOKEN".into(), info.token.clone()),
-    ])
-}
-
-fn spawn_backend(app: &tauri::AppHandle, start: &Start) -> Result<(Receiver<CommandEvent>, CommandChild), String> {
+fn spawn_backend(app: &tauri::AppHandle) -> Result<(Receiver<CommandEvent>, CommandChild), String> {
     let command = app
         .shell()
         .sidecar("untisd")
         .map_err(|e| format!("untisd sidecar missing: {e}"))?
         // The backend exits when our end of its stdin closes, so it never
         // outlives the shell, even if the shell is killed.
-        .args(["--watch-stdin"])
-        .envs(resume_env(start));
+        .args(["--watch-stdin"]);
     command.spawn().map_err(|e| format!("could not start untisd: {e}"))
 }
 
@@ -370,7 +311,7 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cell::{Cell, RefCell};
+    use std::cell::RefCell;
 
     #[test]
     fn waits_for_a_full_line() {
@@ -399,30 +340,19 @@ mod tests {
         let mut reason = None;
         note_reason(&mut reason, "panic: runtime error: index out of range\n\ngoroutine 1 [running]:\nmain.main()\n");
         assert_eq!(reason.as_deref(), Some("panic: runtime error: index out of range"));
+        note_reason(&mut reason, "fatal error: out of memory\n\ngoroutine 1 [running]:\n");
+        assert_eq!(reason.as_deref(), Some("fatal error: out of memory"));
     }
 
-    fn crash(port: u16, reason: Option<&str>) -> Exit {
-        let info = BackendInfo { port, token: format!("token {port}"), version: "dev".into() };
-        Exit::Crashed(info, reason.map(Into::into))
+    fn crash() -> Exit {
+        Exit::Crashed(Some("too many open files".into()))
     }
 
-    /// Lets `supervise` run with these ends. Returns how it started the backend
-    /// each time, how often it loaded the page again, and its result.
-    fn supervised(exits: Vec<Exit>) -> (Vec<String>, usize, Option<String>) {
-        let (starts, reloads, result, _) = supervised_for(Duration::ZERO, exits);
-        (starts, reloads, result)
-    }
-
-    /// The same with backends that run for a while, and with the time it took.
-    fn supervised_for(runs: Duration, exits: Vec<Exit>) -> (Vec<String>, usize, Option<String>, Duration) {
+    /// Lets `supervise` run with these ends of backends that run for a while.
+    /// Returns its result and the time it took.
+    fn supervised(runs: Duration, exits: impl IntoIterator<Item = Exit>) -> (Option<String>, Duration) {
         let exits = RefCell::new(exits.into_iter());
-        let starts = RefCell::new(Vec::new());
-        let reloads = Cell::new(0);
-        let run = |start| {
-            starts.borrow_mut().push(match start {
-                Start::Resume(info) => format!("{} with {}", info.port, info.token),
-                other => format!("{other:?}"),
-            });
+        let run = || {
             let exit = exits.borrow_mut().next().expect("one start too many");
             async move {
                 tokio::time::sleep(runs).await;
@@ -431,69 +361,44 @@ mod tests {
         };
         // the clock runs ahead when everything waits
         let runtime = tokio::runtime::Builder::new_current_thread().enable_time().start_paused(true).build().unwrap();
-        let (result, took) = runtime.block_on(async {
-            let start = tokio::time::Instant::now();
-            (supervise(run, || reloads.set(reloads.get() + 1)).await, start.elapsed())
+        let got = runtime.block_on(async {
+            let start = Instant::now();
+            (supervise(run).await, start.elapsed())
         });
         assert!(exits.borrow_mut().next().is_none(), "one start is missing");
-        (starts.into_inner(), reloads.get(), result, took)
+        got
     }
 
     #[test]
-    fn goes_on_where_it_crashed() {
-        let got = supervised(vec![crash(1, None), Exit::Closing]);
-        assert_eq!(got, (vec!["First".into(), "1 with token 1".into()], 0, None));
-    }
-
-    #[test]
-    fn moves_when_the_address_is_taken() {
-        let got = supervised(vec![crash(1, None), Exit::Early("address in use".into()), crash(2, None), Exit::Closing]);
-        let starts = ["First", "1 with token 1", "Moved", "2 with token 2"].map(String::from).to_vec();
-        assert_eq!(got, (starts, 0, None));
+    fn starts_again_after_a_crash() {
+        // pauses of 0.5 and 1 seconds
+        assert_eq!(supervised(Duration::ZERO, [crash(), crash(), Exit::Closing]), (None, Duration::from_millis(1500)));
     }
 
     #[test]
     fn gives_up_after_many_crashes_and_says_why() {
-        let crashes = (1..=6).map(|port| crash(port, Some("too many open files"))).collect();
-        let (starts, reloads, result) = supervised(crashes);
-        // nobody else gets the token during the long pauses
-        assert_eq!(starts, ["First", "1 with token 1", "2 with token 2", "Moved", "Moved", "Moved"]);
-        assert_eq!((reloads, result.as_deref()), (1, Some("untisd keeps stopping: too many open files")));
+        let (result, _) = supervised(Duration::ZERO, (0..6).map(|_| crash()));
+        assert_eq!(result.as_deref(), Some("untisd keeps stopping: too many open files"));
     }
 
     #[test]
-    fn goes_on_after_a_crash_long_after_the_last_one() {
-        // each run lasts long enough for the page to connect again
-        let got = supervised_for(Duration::from_secs(60), vec![crash(1, None), crash(1, None), crash(1, None), Exit::Closing]);
-        assert_eq!(got.0, ["First", "1 with token 1", "1 with token 1", "1 with token 1"]);
-        // four runs, with pauses of 0.5, 1 and 2 seconds in between
-        assert_eq!(got.3, Duration::from_millis(243_500));
-    }
-
-    #[test]
-    fn hands_over_the_address_and_the_token() {
-        let info = BackendInfo { port: 41234, token: "abc".into(), version: "dev".into() };
-        let env = resume_env(&Start::Resume(info));
-        assert_eq!((env["UNTISD_RESUME_ADDR"].as_str(), env["UNTISD_RESUME_TOKEN"].as_str()), ("127.0.0.1:41234", "abc"));
-        assert!(resume_env(&Start::First).is_empty() && resume_env(&Start::Moved).is_empty());
+    fn goes_on_when_it_crashes_only_now_and_then() {
+        let (result, _) = supervised(Duration::from_secs(61), (0..20).map(|_| crash()).chain([Exit::Closing]));
+        assert_eq!(result, None);
     }
 
     #[test]
     fn shows_why_it_does_not_start() {
         let early = || Exit::Early("no settings".into());
-        assert_eq!(supervised(vec![early()]), (vec!["First".into()], 0, Some("no settings".into())));
-        let (starts, reloads, result) = supervised(vec![crash(1, None), early(), early()]);
-        assert_eq!((starts.len(), reloads, result.as_deref()), (3, 1, Some("no settings")));
+        assert_eq!(supervised(Duration::ZERO, [early()]).0.as_deref(), Some("no settings"));
+        assert_eq!(supervised(Duration::ZERO, [crash(), early()]).0.as_deref(), Some("no settings"));
     }
 
     #[test]
     fn restarts_after_a_crash_but_not_forever() {
         let start = Instant::now();
         let mut crashes = Vec::new();
-        let mut crash = |now: Instant| {
-            crashes.push(now);
-            restart_delay(&mut crashes, now)
-        };
+        let mut crash = |now| restart_delay(&mut crashes, now);
         let delays: Vec<_> = (0..6).map(|i| crash(start + Duration::from_secs(i)).map(|d| d.as_millis())).collect();
         assert_eq!(delays, [Some(500), Some(1000), Some(2000), Some(4000), Some(8000), None]);
         // a crash much later has nothing to do with these

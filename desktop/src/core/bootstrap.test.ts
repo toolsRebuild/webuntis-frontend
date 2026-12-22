@@ -67,7 +67,7 @@ describe("createApp", () => {
     vi.useRealTimers();
   });
 
-  it("asks for the state of the update when the backend is back", async () => {
+  it("asks for the state of the update at the start and when the backend is back", async () => {
     const api = fakeApi(snapshot(), {});
     let state: (connected: boolean) => void = () => {};
     vi.mocked(api.events).mockImplementation((_, fn) => ((state = fn!), () => {}));
@@ -76,6 +76,9 @@ describe("createApp", () => {
     ctx.data.start();
     state(true);
     expect(load).toHaveBeenCalledTimes(1);
+    state(false);
+    state(true);
+    expect(load).toHaveBeenCalledTimes(2);
   });
 
   it("shows why saving fails now, not why it failed first", async () => {

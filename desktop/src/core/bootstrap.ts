@@ -55,7 +55,7 @@ export async function createApp(api: ApiClient, modules: ModuleDef[]): Promise<A
   settings.onRefused = (reason) => ctx.toasts.show("error", ctx.i18n.t("A settings change was rejected and not saved"), reason);
   ctx.data.connected.subscribe((connected) => {
     if (!connected) return;
-    void ctx.update.load(); // a new untisd knows nothing of a download that was running
+    void ctx.update.load(); // again after a crash: a new untisd knows nothing of a running download
     settings.flush().catch(() => undefined);
     settings.reload().catch(() => undefined); // another window may have changed something meanwhile
   });

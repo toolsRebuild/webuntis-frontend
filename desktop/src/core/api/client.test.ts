@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiClient, ApiError, discoverConnection } from "./client";
 
 const client = new ApiClient({ baseUrl: "http://127.0.0.1:1", token: "tok" });
@@ -69,6 +69,99 @@ describe("ApiClient", () => {
 
     client.events(() => {}); // no id yet: no since
     expect(sources[1].url).toBe("http://127.0.0.1:1/api/events?token=tok");
+  });
+
+  describe("in the desktop app", () => {
+    class Source {
+      static all: Source[] = [];
+      listeners: Record<string, (m: MessageEvent<string>) => void> = {};
+      onopen = () => {};
+      onerror = () => {};
+      close = vi.fn();
+      constructor(readonly url: string) {
+        Source.all.push(this);
+      }
+      addEventListener(type: string, fn: (m: MessageEvent<string>) => void) {
+        this.listeners[type] = fn;
+      }
+    }
+    const reload = vi.fn();
+    const shell = vi.fn();
+    beforeEach(() => {
+      vi.useFakeTimers();
+      Source.all = [];
+      reload.mockClear();
+      shell.mockReset().mockResolvedValue({ port: 2, token: "new", version: "dev" });
+      vi.stubGlobal("EventSource", Source);
+      vi.stubGlobal("location", { reload });
+      vi.stubGlobal("__TAURI_INTERNALS__", { invoke: shell });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    });
+    const start = () => new ApiClient({ baseUrl: "http://127.0.0.1:1", token: "old" }).events(() => {});
+    const urls = () => Source.all.map((s) => s.url.replace("/api/events", ""));
+
+    it("goes on at the new address when untisd was started again", async () => {
+      const app = new ApiClient({ baseUrl: "http://127.0.0.1:1", token: "old" });
+      const states: boolean[] = [];
+      app.events(() => {}, (connected) => states.push(connected));
+      const first = Source.all[0];
+      first.onopen();
+      first.listeners.changes({ data: "{}", lastEventId: "7" } as MessageEvent<string>);
+
+      let ready: (info: unknown) => void = () => {};
+      shell.mockReturnValue(new Promise((resolve) => (ready = resolve)));
+      first.onerror();
+      expect(first.close).toHaveBeenCalled(); // it would send the token to the old address again
+      expect(shell).not.toHaveBeenCalled(); // the shell may not know yet
+      await vi.advanceTimersByTimeAsync(200);
+      expect(shell).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(Source.all).toHaveLength(1); // not before untisd is ready
+      ready({ port: 2, token: "new", version: "dev" });
+      await vi.advanceTimersByTimeAsync(0);
+      Source.all[1].onopen();
+      expect(urls()).toEqual(["http://127.0.0.1:1?token=old", "http://127.0.0.1:2?token=new&since=7"]);
+      expect(states).toEqual([true, false, true]);
+
+      const fetch = mockFetch(200, {});
+      await app.status(); // and so do the requests
+      expect(fetch).toHaveBeenCalledWith("http://127.0.0.1:2/api/status", expect.objectContaining({ headers: { Authorization: "Bearer new" } }));
+      expect(reload).not.toHaveBeenCalled();
+    });
+
+    it("does not try again and again without a pause", async () => {
+      start();
+      Source.all[0].onerror();
+      await vi.advanceTimersByTimeAsync(200);
+      Source.all[1].onerror();
+      await vi.advanceTimersByTimeAsync(2_900);
+      expect(Source.all).toHaveLength(2);
+      await vi.advanceTimersByTimeAsync(100);
+      Source.all[2].onopen(); // the next one is a new loss
+      Source.all[2].onerror();
+      await vi.advanceTimersByTimeAsync(200);
+      expect(Source.all).toHaveLength(4);
+    });
+
+    it("shows the start screen when the shell gave up", async () => {
+      shell.mockRejectedValue("untisd keeps stopping");
+      start();
+      Source.all[0].onerror();
+      await vi.advanceTimersByTimeAsync(200);
+      expect(reload).toHaveBeenCalledTimes(1);
+      expect(Source.all).toHaveLength(1);
+    });
+
+    it("stays closed", async () => {
+      const stop = start();
+      Source.all[0].onerror();
+      stop();
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(Source.all).toHaveLength(1);
+    });
   });
 
   it("turns error bodies into ApiErrors", async () => {
