@@ -39,12 +39,19 @@ export async function createApp(api: ApiClient, modules: ModuleDef[]): Promise<A
   // as long as it does.
   let warning: number | undefined;
   settings.failing.subscribe((reason) => {
+    if (reason !== null) {
+      // The reason can differ a little each time. That is no new message.
+      warning ??= ctx.toasts.show("warning", ctx.i18n.t("Settings could not be saved, trying again"), reason, 0);
+      return;
+    }
     if (warning !== undefined) ctx.toasts.dismiss(warning);
-    warning = reason === null ? undefined : ctx.toasts.show("warning", ctx.i18n.t("Settings could not be saved, trying again"), reason, 0);
+    warning = undefined;
   });
   settings.onRefused = (reason) => ctx.toasts.show("error", ctx.i18n.t("A settings change was rejected and not saved"), reason);
   ctx.data.connected.subscribe((connected) => {
-    if (connected) settings.flush().catch(() => undefined);
+    if (!connected) return;
+    settings.flush().catch(() => undefined);
+    settings.reload().catch(() => undefined); // another window may have changed something meanwhile
   });
   return ctx;
 }
