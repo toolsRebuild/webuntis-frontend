@@ -241,6 +241,10 @@ func (s *Server) writeSettings(w http.ResponseWriter, r *http.Request, apply fun
 		return
 	}
 	if err := apply(doc); err != nil {
+		if errors.Is(err, settings.ErrBadEdit) {
+			writeError(w, http.StatusBadRequest, "bad-request", err.Error())
+			return
+		}
 		writeError(w, http.StatusInternalServerError, "internal", err.Error())
 		return
 	}

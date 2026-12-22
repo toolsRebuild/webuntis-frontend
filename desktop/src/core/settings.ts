@@ -60,6 +60,25 @@ const refused = (err: unknown): boolean => err instanceof ApiError && err.status
 
 const message = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
+/** Changes single entries of a list, as `listEdit` in the backend does. */
+export interface ListEdit {
+  remove?: unknown[];
+  prepend?: unknown[];
+  append?: unknown[];
+  /** The longest the list may get. The oldest entries are dropped. */
+  keep?: number;
+}
+
+/** Entries are compared as JSON. The backend sorts the keys of what it stores,
+ * so an entry can show up twice here until the settings are loaded again. */
+export function editList(value: unknown, edit: ListEdit): unknown[] {
+  const { remove = [], prepend = [], append = [], keep = Infinity } = edit;
+  const drop = new Set([...remove, ...prepend, ...append].map((x) => JSON.stringify(x)));
+  const rest = (Array.isArray(value) ? value : []).filter((x) => !drop.has(JSON.stringify(x)));
+  const out = [...prepend, ...rest, ...append];
+  return prepend.length > 0 ? out.slice(0, keep) : out.slice(Math.max(0, out.length - keep));
+}
+
 /**
  * Client-side view of the settings document stored by the backend.
  *
@@ -142,6 +161,19 @@ export class SettingsStore {
     this.pending = combinePatches(this.pending, patchFor(path, value ?? null));
     clearTimeout(this.timer);
     this.timer = setTimeout(() => void this.flush(), 250);
+  }
+
+  /**
+   * Changes entries of a list and leaves the others to whoever changed them:
+   * set() would send the whole list and undo what another window has just
+   * added. Two edits cannot be merged into one patch, so each is sent alone.
+   */
+  edit(path: Path, edit: ListEdit): void {
+    this.edits++;
+    this.doc.set(setPath(this.doc.get(), path, editList(getPath(this.doc.get(), path), edit)));
+    void this.flush();
+    this.pending = patchFor(path, { $edit: edit });
+    void this.flush();
   }
 
   reset(path: Path): void {

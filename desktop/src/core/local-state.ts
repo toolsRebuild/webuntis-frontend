@@ -28,8 +28,7 @@ export class IdSet {
 
   /** Beyond MAX_MARKS the marks that were set first are dropped. */
   set(id: string, on: boolean): void {
-    const rest = this.ids().filter((x) => x !== id);
-    this.settings.set(this.key, on ? [...rest, id].slice(-MAX_MARKS) : rest);
+    this.settings.edit(this.key, on ? { append: [id], keep: MAX_MARKS } : { remove: [id] });
   }
 
   toggle(id: string): void {
