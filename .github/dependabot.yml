@@ -25,7 +25,10 @@ updates:
     directory: /desktop
     schedule: { interval: monthly }
     groups: { npm: { patterns: ["*"], update-types: [minor, patch] } }
+    open-pull-requests-limit: 10 # open major versions must not block the group
     ignore:
+      - dependency-name: "@types/node" # follows the Node version of the workflows
+        update-types: ["version-update:semver-major"]
       - dependency-name: "@tauri-apps/*"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
     commit-message: { prefix: frontend }

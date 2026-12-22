@@ -150,8 +150,8 @@ sha256sum -c --ignore-missing SHA256SUMS      # Linux, BSD: sha256 -c / shasum -
 The checksums come from the same place as the files, so they only show that
 a download is complete. Releases after 1.3.1 also have a signed attestation:
 it proves that the release workflow of this repository built the file from the
-tag of that version. Check it with the [GitHub CLI](https://cli.github.com),
-which needs a login (`gh auth login`):
+tag of that version. Check it with the [GitHub CLI](https://cli.github.com)
+2.68 or newer, which needs a login (`gh auth login`):
 
 ```bash
 gh attestation verify FILE --repo toolsRebuild/webuntis-frontend \

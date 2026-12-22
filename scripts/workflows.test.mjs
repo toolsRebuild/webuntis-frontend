@@ -9,10 +9,10 @@ const workflows = readdirSync(dir).map((name) => [name, readFileSync(new URL(nam
 /** The lines of all workflows that match, without comments. */
 const lines = (pattern) => workflows.flatMap(([, text]) => text.split("\n")).filter((line) => pattern.test(line.replace(/(^|\s)#.*/, "")));
 
-/** What may write, and nothing else. */
+/** Which job may write what ("top" is for all jobs of the file), and nothing else. */
 const writes = {
-  "ai-disclosure-checker.yml": ["issues", "pull-requests"],
-  "release.yml": ["contents", "id-token", "attestations"],
+  "ai-disclosure-checker.yml": ["top: issues", "top: pull-requests"],
+  "release.yml": ["publish: contents", "publish: id-token", "publish: attestations"],
 };
 
 test("every action is pinned to a commit and names its version", () => {
@@ -34,13 +34,18 @@ test("tools have one exact version everywhere", () => {
 for (const [name, text] of workflows) {
   test(`${name}: limits the token`, () => {
     assert.match(text, /^permissions:\n  contents: read$/m);
-    const write = [...text.matchAll(/^\s*([\w-]+):\s*write(-all)?\b/gm)].map((m) => m[1]);
+    let job = "";
+    const write = text.split("\n").flatMap((line) => {
+      job = /^\S/.test(line) ? "top" : (line.match(/^  ([\w-]+):$/)?.[1] ?? job);
+      return [...line.replace(/(^|\s)#.*/, "").matchAll(/([\w-]+)["']?:\s*["']?write\b/g)].map((m) => `${job}: ${m[1]}`);
+    });
     assert.deepEqual(write, writes[name] ?? []);
   });
 }
 
 test("a release is attested before it is created", () => {
   const release = workflows.find(([name]) => name === "release.yml")[1];
-  const attested = release.indexOf("uses: actions/attest@");
+  // the whole step: for every file, and never skipped
+  const attested = release.search(/^ +- uses: actions\/attest@.*\n +with:\n +subject-path: release\/\*\n(?! +(if|continue-on-error):)/m);
   assert.ok(attested > 0 && attested < release.indexOf("gh release create"));
 });
