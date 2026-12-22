@@ -3,6 +3,8 @@ package untisjson
 import (
 	"encoding/json"
 	"os"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -138,5 +140,42 @@ func TestExamSource(t *testing.T) {
 	}
 	if got := p.ToSnapshot("test", time.Time{}).Meta.ExamsBy; got != "timetable_fallback" {
 		t.Errorf("got source %q, want timetable_fallback", got)
+	}
+}
+
+// BRO covers the group of AMB while his own is cancelled. With his name in both
+// IDs the two lessons could not be told apart.
+func TestSubstitutionKeepsTheLessonID(t *testing.T) {
+	ids := func(teachers ...string) []string {
+		t.Helper()
+		var entries []string
+		for _, teacher := range teachers {
+			entries = append(entries, `{"start":"2026-10-05T08:00","end":"2026-10-05T08:50","subjects":[{"short":"PE"}],"classes":[{"short":"3A"}],"teachers":[`+teacher+`]}`)
+		}
+		p, err := Parse([]byte(`{"timetable":{"days":[{"date":"2026-10-05","entries":[` + strings.Join(entries, ",") + `]}]}}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, l := range p.ToSnapshot("test", time.Time{}).Lessons {
+			out = append(out, l.ID)
+		}
+		return out
+	}
+	planned := ids(`{"short":"AMB"}`, `{"short":"BRO"}`)
+	if planned[0] == planned[1] {
+		t.Errorf("got the same ID %s for both groups", planned[0])
+	}
+	for _, sub := range []string{
+		`{"short":"BRO","replaces":"AMB"}`,
+		`{"short":"BRO","status":"ADDED","replaces":"AMB"}`,
+		`{"short":"AMB","status":"REMOVED"},{"short":"BRO","status":"ADDED"}`,
+	} {
+		if got := ids(sub, `{"short":"BRO"}`); !slices.Equal(got, planned) {
+			t.Errorf("%s: got IDs %v, want the planned ones %v", sub, got, planned)
+		}
+	}
+	if got := ids(`{"short":"AMB","status":"ADDED"}`, `{"short":"BRO","status":"ADDED"}`); got[0] == got[1] {
+		t.Errorf("got the same ID %s for two additional lessons", got[0])
 	}
 }

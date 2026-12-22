@@ -1,9 +1,11 @@
 package untisjson
 
 import (
+	"cmp"
 	"crypto/sha1"
 	"encoding/hex"
 	"encoding/json"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -243,11 +245,21 @@ func firstShort(e []domain.Element) string {
 	return e[0].Short
 }
 
+// lessonID makes up an ID for a lesson without one. It hashes what was planned
+// and not who or what replaces it, so a substitution does not change it as long
+// as WebUntis marks the substitute.
 func lessonID(l *domain.Lesson) string {
 	parts := []string{l.Date, l.Start, l.End}
 	for _, group := range [][]domain.Element{l.Subjects, l.Classes, l.Teachers} {
+		// Without a word on whom it replaces, an added element stands next to
+		// the removed one. An additional lesson has only added ones.
+		added := func(e domain.Element) bool { return e.Status == "ADDED" && e.Replaces == "" }
+		planned := slices.ContainsFunc(group, func(e domain.Element) bool { return !added(e) })
 		for _, e := range group {
-			parts = append(parts, e.Short)
+			if planned && added(e) {
+				continue
+			}
+			parts = append(parts, cmp.Or(e.Replaces, e.Short))
 		}
 	}
 	return hashID(parts...)

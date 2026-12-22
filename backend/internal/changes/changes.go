@@ -102,47 +102,113 @@ func window(old, cur *domain.Snapshot) func(string) bool {
 }
 
 func diffLessons(inBoth func(string) bool, old, cur *domain.Snapshot) []Change {
-	before := map[string]domain.Lesson{}
-	for _, l := range old.Lessons {
-		if inBoth(l.Date) {
-			before[lessonKey(l)] = l
+	// Parallel groups can share a key (two sport groups at 08:00), so a key
+	// stands for a list of lessons.
+	before, after := map[string][]domain.Lesson{}, map[string][]domain.Lesson{}
+	var keys []string // in the order of the timetable, for a stable result
+	group := func(lessons []domain.Lesson, into map[string][]domain.Lesson) {
+		for _, l := range lessons {
+			if !inBoth(l.Date) {
+				continue
+			}
+			k := lessonKey(l)
+			if len(before[k])+len(after[k]) == 0 {
+				keys = append(keys, k)
+			}
+			into[k] = append(into[k], l)
 		}
 	}
+	group(cur.Lessons, after)
+	group(old.Lessons, before)
+
 	var out []Change
-	seen := map[string]bool{}
-	for _, l := range cur.Lessons {
-		if !inBoth(l.Date) {
-			continue
-		}
-		k := lessonKey(l)
-		seen[k] = true
-		c := Change{Date: l.Date, Start: l.Start, Subject: subject(l), Ref: l.ID}
-		prev, ok := before[k]
-		if !ok {
-			c.Kind = LessonAdded
+	for _, k := range keys {
+		match := pairLessons(before[k], after[k])
+		used := make([]bool, len(before[k]))
+		for i, l := range after[k] {
+			c := Change{Date: l.Date, Start: l.Start, Subject: subject(l), Ref: l.ID}
+			if match[i] < 0 {
+				c.Kind = LessonAdded
+				if l.Cancelled && len(before[k]) > 0 {
+					c.Kind = Cancelled // its replacement at the same time took the old lesson
+				}
+				out = append(out, c)
+				continue
+			}
+			used[match[i]] = true
+			prev := before[k][match[i]]
+			switch {
+			case l.Cancelled && !prev.Cancelled:
+				c.Kind = Cancelled
+			case l.Removed && !prev.Removed:
+				c.Kind = Removed
+			case shorts(l.Teachers) != shorts(prev.Teachers) && !l.Cancelled:
+				c.Kind, c.Detail = Substitution, shorts(prev.Teachers)+" → "+shorts(l.Teachers)
+			case shorts(l.Rooms) != shorts(prev.Rooms) && !l.Cancelled:
+				c.Kind, c.Detail = RoomChange, shorts(prev.Rooms)+" → "+shorts(l.Rooms)
+			default:
+				continue
+			}
 			out = append(out, c)
-			continue
 		}
-		switch {
-		case l.Cancelled && !prev.Cancelled:
-			c.Kind = Cancelled
-		case l.Removed && !prev.Removed:
-			c.Kind = Removed
-		case shorts(l.Teachers) != shorts(prev.Teachers) && !l.Cancelled:
-			c.Kind, c.Detail = Substitution, shorts(prev.Teachers)+" → "+shorts(l.Teachers)
-		case shorts(l.Rooms) != shorts(prev.Rooms) && !l.Cancelled:
-			c.Kind, c.Detail = RoomChange, shorts(prev.Rooms)+" → "+shorts(l.Rooms)
-		default:
-			continue
-		}
-		out = append(out, c)
-	}
-	for k, l := range before {
-		if !seen[k] {
-			out = append(out, Change{Kind: LessonDropped, Date: l.Date, Start: l.Start, Subject: subject(l), Ref: l.ID})
+		for j, l := range before[k] {
+			if !used[j] {
+				out = append(out, Change{Kind: LessonDropped, Date: l.Date, Start: l.Start, Subject: subject(l), Ref: l.ID})
+			}
 		}
 	}
 	return out
+}
+
+// pairLessons pairs each lesson of cur with at most one of old, all with the
+// same lessonKey, and returns its index in old, or -1 for a new one.
+//
+// The pairs with the best score are taken first, over all lessons and not
+// lesson by lesson: a teacher who also covers the parallel group makes both
+// lessons look like the one he already had. The ID counts, but does not decide
+// alone: that of a grid lesson is made up from its classes and teachers, and
+// when WebUntis does not say who is replaced, two groups can share it.
+func pairLessons(old, cur []domain.Lesson) []int {
+	match := make([]int, len(cur))
+	for i := range match {
+		match[i] = -1
+	}
+	used := make([]bool, len(old))
+	for range min(len(old), len(cur)) {
+		bi, bj, best := -1, -1, -1
+		for i, l := range cur {
+			if match[i] >= 0 {
+				continue
+			}
+			for j, p := range old {
+				if s := similarity(l, p); !used[j] && s > best {
+					bi, bj, best = i, j, s
+				}
+			}
+		}
+		match[bi], used[bj] = bj, true
+	}
+	return match
+}
+
+// similarity says how likely two lessons with the same lessonKey are the same
+// parallel group. The classes tell groups apart best, then the teachers, then
+// the rooms.
+func similarity(a, b domain.Lesson) int {
+	n := 0
+	if a.ID != "" && a.ID == b.ID {
+		n += 8
+	}
+	if shorts(a.Classes) == shorts(b.Classes) {
+		n += 4
+	}
+	if shorts(a.Teachers) == shorts(b.Teachers) {
+		n += 2
+	}
+	if shorts(a.Rooms) == shorts(b.Rooms) {
+		n++
+	}
+	return n
 }
 
 func diffExams(inBoth func(string) bool, old, cur *domain.Snapshot) []Change {
