@@ -12,6 +12,7 @@ import (
 // such requests carry the attacker's host name and are refused here.
 func LoopbackHostOnly(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff") // on every answer of untisd
 		if !loopbackHost(r.Host) {
 			writeError(w, http.StatusMisdirectedRequest, "bad-host", "only loopback host names are accepted")
 			return

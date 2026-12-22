@@ -40,8 +40,8 @@ const placeholder = `<!doctype html><html><head><meta charset="utf-8"><title>Unt
 </body></html>`
 
 // contentPolicy is the Content-Security-Policy of the desktop app
-// (tauri.conf.json) for pages that come from the same address as the API,
-// plus what only matters in a browser. Without it a custom stylesheet could
+// (tauri.conf.json) for pages that come from the same address as the API, and
+// that a website could try to put into a frame. Without it a custom stylesheet could
 // load remote files, and injected HTML could run scripts and read the token.
 const contentPolicy = "default-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; " +
 	"img-src 'self' data:; font-src 'self' data:; " +

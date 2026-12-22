@@ -426,8 +426,8 @@ export const de: Dictionary = {
   "Stripe": "Streifen",
   "Preview": "Vorschau",
   "Custom CSS": "Eigenes CSS",
-  "Applied after the built-in styles. Every colour, size and spacing is a CSS variable on :root (e.g. --accent, --c-exam, --radius).":
-    "Wird nach den eingebauten Stilen angewendet. Jede Farbe, Größe und jeder Abstand ist eine CSS-Variable auf :root (z. B. --accent, --c-exam, --radius).",
+  "Applied after the built-in styles. Every colour, size and spacing is a CSS variable on :root (e.g. --accent, --c-exam, --radius). It cannot load fonts or images from the internet.":
+    "Wird nach den eingebauten Stilen angewendet. Jede Farbe, Größe und jeder Abstand ist eine CSS-Variable auf :root (z. B. --accent, --c-exam, --radius). Schriften und Bilder aus dem Internet kann es nicht laden.",
   "Stylesheet": "Stylesheet",
 
   // --- subjects & filters --------------------------------------------------

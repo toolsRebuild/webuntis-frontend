@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"regexp"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -74,7 +73,7 @@ func TestSecurityHeaders(t *testing.T) {
 
 // The desktop app and the web edition run the same frontend, so what one
 // policy allows the other has to allow too. Only the way to the API differs,
-// and what only matters in a browser is added.
+// and nobody can put the desktop app into a frame.
 //
 // Go does not see a change of tauri.conf.json when it reuses a test result.
 // CI runs with -count=1.
@@ -89,8 +88,7 @@ func TestPolicyMatchesTheDesktopApp(t *testing.T) {
 	if err := json.Unmarshal(data, &conf); err != nil {
 		t.Fatal(err)
 	}
-	want := regexp.MustCompile(`connect-src [^;]*`).ReplaceAllString(conf.App.Security.CSP, "connect-src 'self'") +
-		"; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+	want := strings.Replace(conf.App.Security.CSP, " ipc: http://ipc.localhost http://127.0.0.1:*;", ";", 1) + "; frame-ancestors 'none'"
 	if contentPolicy != want {
 		t.Errorf("got policy %q, want that of the desktop app %q", contentPolicy, want)
 	}
