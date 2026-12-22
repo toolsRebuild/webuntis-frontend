@@ -31,6 +31,17 @@ describe("saveOnClose", () => {
     await s.flush();
   });
 
+  it("sends a change whose save failed before", async () => {
+    const patch = vi.fn(async (_: unknown) => ({})).mockRejectedValueOnce(new Error("down"));
+    const s = store(patch);
+    await saveOnClose(s);
+    s.set("a", 1);
+    await s.flush().catch(() => undefined);
+    window.dispatchEvent(new Event("pagehide"));
+    expect(patch.mock.calls).toEqual([[{ a: 1 }], [{ a: 1 }]]);
+    await s.flush();
+  });
+
   it("sends it again if the page stays, because nobody saw the answer", async () => {
     vi.useFakeTimers();
     const patch = vi.fn(async (_: unknown) => ({}));
