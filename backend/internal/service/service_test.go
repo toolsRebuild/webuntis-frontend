@@ -128,6 +128,7 @@ func TestRefreshNowOvertakesTheBackgroundRefresh(t *testing.T) {
 		{"older data", nil, 0, changes.RoomChange},
 		{"older failure", provider.Errorf(provider.KindUnreachable, "no connection"), 0, changes.RoomChange},
 		{"older window", nil, 1, changes.LessonAdded}, // the lesson is on the window's first day
+		{"older failure and window", provider.Errorf(provider.KindUnreachable, "no connection"), 1, changes.LessonAdded},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := &countingProvider{name: "sample", room: "R1"}
@@ -187,6 +188,33 @@ func TestRefreshNowOvertakesTheBackgroundRefresh(t *testing.T) {
 				t.Errorf("provider called %d times, want 3", n)
 			}
 		})
+	}
+}
+
+// The window can go back to one that is still cached and older than the
+// overview, for example when "Look ahead" is changed back and forth.
+func TestWindowChangedBack(t *testing.T) {
+	p := &countingProvider{name: "sample", room: "R1"}
+	svc, store := setup(t, map[string]*countingProvider{"sample": p})
+	ch, cancel := svc.Bus().Subscribe(20)
+	defer cancel()
+	for _, days := range []int{60, 7, 60} {
+		if err := store.Patch(settings.Document{"backend": map[string]any{"daysAhead": days}}); err != nil {
+			t.Fatal(err)
+		}
+		for len(ch) > 0 {
+			<-ch
+		}
+		snap, _, err := svc.Refresh(context.Background(), false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := svc.OverviewQuery(false).To.Format("2006-01-02"); snap.Meta.To != want {
+			t.Errorf("%d days: got a window up to %s, want %s", days, snap.Meta.To, want)
+		}
+		if len(ch) == 0 {
+			t.Errorf("%d days: got no snapshot event", days)
+		}
 	}
 }
 

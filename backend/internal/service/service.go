@@ -164,7 +164,7 @@ func (s *Service) Snapshot(ctx context.Context, q provider.Query) (*domain.Snaps
 // load is Snapshot that also returns the number of the call that loaded the
 // data.
 func (s *Service) load(ctx context.Context, q provider.Query) (*domain.Snapshot, int, error) {
-	key := q.From.Format("2006-01-02") + ".." + q.To.Format("2006-01-02")
+	key := windowKey(q)
 	freshKey := key + "|fresh"
 
 	s.mu.Lock()
@@ -217,6 +217,10 @@ func (s *Service) load(ctx context.Context, q provider.Query) (*domain.Snapshot,
 	return c.snap, c.seq, c.err
 }
 
+func windowKey(q provider.Query) string {
+	return q.From.Format("2006-01-02") + ".." + q.To.Format("2006-01-02")
+}
+
 // OverviewQuery is the window used for the dashboard and list views.
 func (s *Service) OverviewQuery(fresh bool) provider.Query {
 	s.mu.Lock()
@@ -243,12 +247,19 @@ func (s *Service) Refresh(ctx context.Context, fresh bool) (*domain.Snapshot, []
 	gen := s.gen
 	s.mu.Unlock()
 
-	snap, seq, err := s.load(ctx, s.OverviewQuery(fresh))
+	q := s.OverviewQuery(fresh)
+	snap, seq, err := s.load(ctx, q)
+	moved := windowKey(q) != windowKey(s.OverviewQuery(fresh)) // the day or the settings changed
 
 	s.mu.Lock()
 	if gen != s.gen { // provider switched meanwhile; that switch triggers its own refresh
 		s.mu.Unlock()
 		return snap, nil, err
+	}
+	if moved && seq < s.overviewSeq { // another refresh already has the new window
+		snap = s.overview
+		s.mu.Unlock()
+		return snap, nil, nil
 	}
 	if err != nil {
 		s.lastErr = NewErrorInfo(err)
@@ -257,11 +268,6 @@ func (s *Service) Refresh(ctx context.Context, fresh bool) (*domain.Snapshot, []
 		s.log.Warn("refresh failed", "err", err)
 		s.bus.Publish(events.TypeError, info)
 		return nil, nil, err
-	}
-	if seq < s.overviewSeq { // another refresh already has newer data
-		snap = s.overview
-		s.mu.Unlock()
-		return snap, nil, nil
 	}
 	var diff []changes.Change
 	if s.cfg.DetectChanges && s.overview != nil && s.overview != snap {
