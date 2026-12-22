@@ -98,6 +98,25 @@ describe("shortcuts", () => {
     expect(document.querySelector("dialog.palette")).toBeNull();
   });
 
+  it("close the palette with a changed shortcut, and only with that", async () => {
+    const { run } = await setup({ keys: { palette_open: "mod+p", t_seq: "mod+k" } });
+    press("p", { ctrlKey: true });
+    press("k", { ctrlKey: true });
+    expect(run).not.toHaveBeenCalled();
+    press("p", { ctrlKey: true });
+    expect(document.querySelector("dialog.palette")).toBeNull();
+  });
+
+  it("forget half a sequence when a dialog gets a key", async () => {
+    const { run } = await setup();
+    press("x");
+    void openDialog("Lesson", "MATH");
+    press("Escape");
+    document.querySelector("dialog")!.close();
+    press("y");
+    expect(run).not.toHaveBeenCalled();
+  });
+
   it("report conflicts", async () => {
     const { ctx } = await setup({ keys: { t_seq: "r" } });
     expect(conflicts(ctx).get("r")).toEqual(["t.seq", "data.refresh"]);
