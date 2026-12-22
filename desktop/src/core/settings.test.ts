@@ -80,7 +80,8 @@ describe("SettingsStore", () => {
     const patch = vi.mocked(api.patchSettings);
     patch.mockRejectedValueOnce(new Error("down")).mockRejectedValueOnce(new Error("still down"));
     const s = new SettingsStore(api);
-    s.onSaveError = vi.fn();
+    const failing = vi.fn();
+    s.failing.subscribe(failing);
     await s.load();
 
     s.set("a", 1);
@@ -93,32 +94,74 @@ describe("SettingsStore", () => {
     expect(patch).toHaveBeenCalledTimes(2);
     await vi.advanceTimersByTimeAsync(1_500); // attempt 3 works
     expect(patches).toEqual([{ a: 1 }]);
-    expect(s.onSaveError).toHaveBeenCalledTimes(1);
-    expect(s.onSaveError).toHaveBeenCalledWith(new Error("down"), true);
+    expect(failing.mock.calls).toEqual([[null], ["down"], ["still down"], [null]]);
 
     await vi.advanceTimersByTimeAsync(120_000);
     expect(patch).toHaveBeenCalledTimes(3); // saved: no more attempts
     vi.useRealTimers();
   });
 
-  it("reports again when another change cannot be saved either", async () => {
+  it("does not wait longer because of many edits", async () => {
+    vi.useFakeTimers();
+    const { api, patches } = fakeApi({});
+    let down = true;
+    vi.mocked(api.patchSettings).mockImplementation(async (p) => {
+      if (down) throw new ApiError("network", "down");
+      patches.push(p);
+      return {};
+    });
+    const s = new SettingsStore(api);
+    await s.load();
+    for (let i = 1; i <= 6; i++) { // six edits in three seconds
+      s.set("a", i);
+      await vi.advanceTimersByTimeAsync(500);
+    }
+    expect(s.get("a")).toBe(6);
+    down = false;
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(patches).toEqual([1, 2, 3, 4, 5, 6].map((a) => ({ a })));
+    vi.useRealTimers();
+  });
+
+  it("never waits longer than a minute, and starts again after a success", async () => {
     vi.useFakeTimers();
     const { api } = fakeApi({});
-    vi.mocked(api.patchSettings).mockRejectedValue(new Error("down"));
+    const patch = vi.mocked(api.patchSettings).mockRejectedValue(new ApiError("internal", "no space left on device", 500));
     const s = new SettingsStore(api);
-    s.onSaveError = vi.fn();
     await s.load();
-
     s.set("a", 1);
-    await vi.advanceTimersByTimeAsync(300); // fails: reported
-    await vi.advanceTimersByTimeAsync(2_000); // the retry fails: not reported again
-    expect(s.onSaveError).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(180_000);
+    const before = patch.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(180_000);
+    expect(patch.mock.calls.length - before).toBe(3);
 
-    s.set("b", 2); // the user changes something else while saving does not work
+    patch.mockResolvedValueOnce({}).mockRejectedValueOnce(new Error("down")).mockResolvedValue({});
+    await vi.advanceTimersByTimeAsync(60_000);
+    const saved = patch.mock.calls.length;
+    s.set("a", 2);
+    await vi.advanceTimersByTimeAsync(2_300);
+    expect(patch.mock.calls.length - saved).toBe(2);
+    vi.useRealTimers();
+  });
+
+  it("starts with a short pause again once one of the waiting changes is saved", async () => {
+    vi.useFakeTimers();
+    const { api } = fakeApi({});
+    const down = new Error("down");
+    const patch = vi.mocked(api.patchSettings);
+    for (let i = 0; i < 5; i++) patch.mockRejectedValueOnce(down);
+    const s = new SettingsStore(api);
+    await s.load();
+    s.set("a", 1);
     await vi.advanceTimersByTimeAsync(300);
-    expect(s.onSaveError).toHaveBeenCalledTimes(2);
-    expect(s.get("a")).toBe(1); // both stay visible and wait
-    expect(s.get("b")).toBe(2);
+    s.set("b", 2);
+    await vi.advanceTimersByTimeAsync(300 + 2_000 + 4_000 + 8_000); // five attempts, all for a
+    expect(patch).toHaveBeenCalledTimes(5);
+    patch.mockResolvedValueOnce({}).mockRejectedValueOnce(down).mockResolvedValue({});
+    await vi.advanceTimersByTimeAsync(16_000); // a is saved, b fails
+    expect(patch).toHaveBeenCalledTimes(7);
+    await vi.advanceTimersByTimeAsync(2_100);
+    expect(patch).toHaveBeenCalledTimes(8);
     vi.useRealTimers();
   });
 
@@ -180,12 +223,12 @@ describe("SettingsStore", () => {
     const tooLarge = new ApiError("bad-request", "request body too large", 400);
     patch.mockRejectedValueOnce(tooLarge);
     const s = new SettingsStore(api);
-    s.onSaveError = vi.fn();
+    s.onRefused = vi.fn();
     await s.load();
 
     s.set("css", "x".repeat(100));
     await vi.advanceTimersByTimeAsync(300); // refused
-    expect(s.onSaveError).toHaveBeenCalledWith(tooLarge, false);
+    expect(s.onRefused).toHaveBeenCalledWith("request body too large");
     expect(s.get("css")).toBe("old"); // shows what is stored, not what was refused
 
     s.set("b", 2);
@@ -209,25 +252,34 @@ describe("SettingsStore", () => {
     expect(api.getSettings).toHaveBeenCalledTimes(1);
     expect(s.get("a")).toBe(1);
 
-    await s.flush();
-    await s.reload();
+    await s.flush(); // makes up for the reload
     expect(api.getSettings).toHaveBeenCalledTimes(2);
   });
 
-  it("survives a listener that throws", async () => {
-    const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    const { api, patches } = fakeApi({});
-    vi.mocked(api.patchSettings).mockRejectedValueOnce(new Error("down"));
+  it("reloads what changed elsewhere once its own changes are saved", async () => {
+    const { api } = fakeApi({ b: 1 });
+    let answer!: () => void;
+    vi.mocked(api.patchSettings).mockImplementationOnce(() => new Promise((resolve) => (answer = () => resolve({}))));
     const s = new SettingsStore(api);
-    s.onSaveError = () => {
-      throw new Error("listener");
-    };
     await s.load();
     s.set("a", 1);
-    await expect(s.flush()).rejects.toThrow("down");
+    const saving = s.flush();
+    vi.mocked(api.getSettings).mockResolvedValue({ a: 1, b: 2 }); // another window
+    await s.reload(); // must not hide a, which is on its way
+    expect(s.document.get()).toEqual({ a: 1, b: 1 });
+    answer();
+    await saving;
+    await vi.waitFor(() => expect(s.document.get()).toEqual({ a: 1, b: 2 }));
+  });
+
+  it("does not replace a change that is made during the reload", async () => {
+    const { api } = fakeApi({ a: 0 });
+    const s = new SettingsStore(api);
+    await s.load();
+    const reload = s.reload();
+    s.set("a", 1);
+    await reload;
+    expect(s.get("a")).toBe(1);
     await s.flush();
-    expect(patches).toEqual([{ a: 1 }]);
-    expect(error).toHaveBeenCalledTimes(1);
-    error.mockRestore();
   });
 });

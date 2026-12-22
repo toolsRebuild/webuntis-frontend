@@ -35,13 +35,17 @@ export async function createApp(api: ApiClient, modules: ModuleDef[]): Promise<A
   registerDefaults(ctx);
   await settings.load();
   bus.on("settings-changed", () => void settings.reload());
-  // The views show a change before it is saved, so a failed save must be visible.
-  settings.onSaveError = (err, retrying) =>
-    ctx.toasts.show(
-      retrying ? "warning" : "error",
-      ctx.i18n.t(retrying ? "Settings could not be saved, trying again" : "A settings change was rejected and not saved"),
-      (err as Error).message,
-    );
+  // The views show a change before it is saved, so tell when that fails, for
+  // as long as it does.
+  let warning: number | undefined;
+  settings.failing.subscribe((reason) => {
+    if (warning !== undefined) ctx.toasts.dismiss(warning);
+    warning = reason === null ? undefined : ctx.toasts.show("warning", ctx.i18n.t("Settings could not be saved, trying again"), reason, 0);
+  });
+  settings.onRefused = (reason) => ctx.toasts.show("error", ctx.i18n.t("A settings change was rejected and not saved"), reason);
+  ctx.data.connected.subscribe((connected) => {
+    if (connected) settings.flush().catch(() => undefined);
+  });
   return ctx;
 }
 

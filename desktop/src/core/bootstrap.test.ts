@@ -28,25 +28,41 @@ describe("createApp", () => {
     expect(api.getSettings).toHaveBeenCalledTimes(2);
   });
 
-  it("tells the user when settings cannot be saved", async () => {
+  it("tells the user for as long as settings cannot be saved", async () => {
     vi.useFakeTimers();
     const api = fakeApi(snapshot(), { ui: { language: "de" } });
-    vi.mocked(api.patchSettings)
-      .mockRejectedValueOnce(new ApiError("network", "backend not reachable: boom"))
-      .mockRejectedValueOnce(new ApiError("bad-request", "request body too large", 400));
+    const down = new ApiError("network", "backend not reachable: boom");
+    vi.mocked(api.patchSettings).mockRejectedValueOnce(down).mockRejectedValueOnce(down).mockRejectedValueOnce(new ApiError("bad-request", "request body too large", 400));
     const ctx = await createApp(api, []);
     const toasts = () => ctx.toasts.items.get().map((t) => [t.kind, t.title, t.body]);
 
     ctx.settings.set("a", 1);
-    await vi.advanceTimersByTimeAsync(300); // no answer: kept and tried again
-    expect(toasts()).toEqual([
-      ["warning", "Einstellungen konnten nicht gespeichert werden, neuer Versuch folgt", "backend not reachable: boom"],
-    ]);
+    await vi.advanceTimersByTimeAsync(300);
+    ctx.settings.set("b", 2);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(toasts()).toEqual([["warning", "Einstellungen konnten nicht gespeichert werden, neuer Versuch folgt", "backend not reachable: boom"]]);
 
-    await vi.advanceTimersByTimeAsync(2_000); // the next attempt is refused for good
-    expect(toasts()).toContainEqual(
-      ["error", "Eine Änderung der Einstellungen wurde abgelehnt und nicht gespeichert", "request body too large"],
-    );
+    await vi.advanceTimersByTimeAsync(2_000); // a is refused for good, b is saved
+    expect(toasts()).toEqual([["error", "Eine Änderung der Einstellungen wurde abgelehnt und nicht gespeichert", "request body too large"]]);
+    vi.useRealTimers();
+  });
+
+  it("saves what is waiting as soon as the backend is back", async () => {
+    vi.useFakeTimers();
+    const api = fakeApi(snapshot(), {});
+    let state: (connected: boolean) => void = () => {};
+    vi.mocked(api.events).mockImplementation((_, fn) => ((state = fn!), () => {}));
+    const failed = new ApiError("network", "down");
+    vi.mocked(api.patchSettings).mockRejectedValueOnce(failed).mockRejectedValueOnce(failed).mockRejectedValueOnce(failed);
+    const ctx = await createApp(api, []);
+    ctx.data.start();
+    ctx.settings.set("a", 1);
+    await vi.advanceTimersByTimeAsync(7_000); // three attempts, the next one 8 s later
+    expect(api.patchSettings).toHaveBeenCalledTimes(3);
+    state(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(api.patchSettings).toHaveBeenCalledTimes(4);
+    expect(ctx.toasts.items.get()).toEqual([]);
     vi.useRealTimers();
   });
 });

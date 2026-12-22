@@ -52,13 +52,13 @@ function combinePatches(a: SettingsDocument, b: SettingsDocument): SettingsDocum
 }
 
 /**
- * Whether the backend answered and refused this very patch (larger than its
- * limit, not a JSON object). Sending it again cannot work. Everything else
- * may pass later: no answer at all, a restart, a full disk, a rejected token.
+ * Whether the backend refused this very patch, for example because it is
+ * larger than the limit. Sending it again cannot work. Everything else may
+ * pass later: no answer at all, a restart, a full disk.
  */
-function refused(err: unknown): boolean {
-  return err instanceof ApiError && [400, 413, 422].includes(err.status);
-}
+const refused = (err: unknown): boolean => err instanceof ApiError && err.status === 400;
+
+const message = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 /**
  * Client-side view of the settings document stored by the backend.
@@ -79,21 +79,22 @@ export class SettingsStore {
   private sending = false;
   private sent: Promise<void> = Promise.resolve();
   private retryDelay = 0;
-  /** Whether a batch was added since a failed save was last reported. */
-  private unreported = false;
+  /** Something changed elsewhere while own changes were waiting. */
+  private outdated = false;
+  private readonly failingSig = new Signal<string | null>(null);
 
-  /**
-   * Called when saving fails. With retrying, the changes are kept and sent
-   * again later; this is reported once for the changes made so far, not for
-   * every attempt. Without it, the backend refused a change for good and it
-   * was dropped.
-   */
-  onSaveError: ((err: unknown, retrying: boolean) => void) | undefined;
+  /** Called for a change that the backend refused for good and that is lost. */
+  onRefused: ((reason: string) => void) | undefined;
 
   constructor(private readonly api: ApiClient) {}
 
   async load(): Promise<void> {
     this.doc.set(await this.api.getSettings());
+  }
+
+  /** Why the changes cannot be saved at the moment, or null. */
+  get failing(): ReadSignal<string | null> {
+    return this.failingSig;
   }
 
   /** The raw document (without defaults). */
@@ -155,7 +156,7 @@ export class SettingsStore {
     if (Object.keys(this.pending).length > 0) {
       this.unsent.push(this.pending);
       this.pending = {};
-      this.unreported = true;
+      this.retryDelay = 0; // the pause grows with the outage, not with every edit
     }
     if (!this.sending && this.unsent.length > 0) {
       this.sending = true;
@@ -168,50 +169,36 @@ export class SettingsStore {
 
   /**
    * Sends the waiting batches one after the other, in the order they were
-   * made. A batch that fails goes back to the front and is sent again after
-   * a growing pause, so one failed save (backend restarting, a network blip,
-   * a full disk) neither loses a change nor blocks the later ones, and a
-   * newer value is never overwritten by an older one. Batches stay separate
-   * because merging two patches is not always the same as applying both.
+   * made. One that fails stays at the front and is sent again after a growing
+   * pause, so a failed save neither loses a change nor lets an older value of
+   * this window overwrite a newer one. Batches stay separate because merging
+   * two patches is not always the same as applying both.
    */
   private async send(): Promise<void> {
     try {
-      while (this.unsent.length > 0) {
-        const patch = this.unsent.shift()!;
+      for (let patch = this.unsent[0]; patch; patch = this.unsent[0]) {
         try {
           await this.api.patchSettings(patch);
-          this.retryDelay = 0;
         } catch (err) {
-          if (refused(err)) {
-            // Keeping it would fail again and hold back every later batch.
-            // Show what is really stored, not a value that was never saved.
-            this.retryDelay = 0;
-            this.report(err, false);
-            void this.reload().catch(() => undefined);
-            continue;
+          if (!refused(err)) {
+            this.retryDelay = Math.min(Math.max(this.retryDelay * 2, 2_000), 60_000);
+            clearTimeout(this.timer);
+            this.timer = setTimeout(() => void this.flush(), this.retryDelay);
+            this.failingSig.set(message(err));
+            throw err;
           }
-          this.unsent.unshift(patch);
-          this.retryDelay = Math.min(Math.max(this.retryDelay * 2, 2_000), 60_000);
-          clearTimeout(this.timer);
-          this.timer = setTimeout(() => void this.flush(), this.retryDelay);
-          if (this.unreported) {
-            this.unreported = false;
-            this.report(err, true);
-          }
-          throw err;
+          // It would hold back every later batch. Show what is really stored.
+          this.outdated = true;
+          this.onRefused?.(message(err));
         }
+        this.unsent.shift();
+        this.retryDelay = 0;
       }
+      this.failingSig.set(null);
     } finally {
       this.sending = false;
     }
-  }
-
-  private report(err: unknown, retrying: boolean): void {
-    try {
-      this.onSaveError?.(err, retrying);
-    } catch (e) {
-      console.error(e); // a failing listener must not stop the saving
-    }
+    if (this.outdated) void this.reload().catch(() => undefined); // the next event tries again
   }
 
   async replace(doc: SettingsDocument): Promise<void> {
@@ -225,11 +212,19 @@ export class SettingsStore {
   }
 
   /**
-   * Reloads after a change made elsewhere (e.g. another window), unless local
-   * changes still wait to be sent: the reload would hide them. Their own save
-   * triggers the next reload.
+   * Reloads after a change made elsewhere (e.g. another window). While own
+   * changes wait to be sent it would hide them, so it waits for them.
    */
   async reload(): Promise<void> {
-    if (Object.keys(this.pending).length === 0 && this.unsent.length === 0) await this.load();
+    this.outdated = true;
+    if (this.unsaved()) return;
+    const doc = await this.api.getSettings();
+    if (this.unsaved()) return; // changed in the meantime
+    this.outdated = false;
+    this.doc.set(doc);
+  }
+
+  private unsaved(): boolean {
+    return Object.keys(this.pending).length > 0 || this.unsent.length > 0;
   }
 }
