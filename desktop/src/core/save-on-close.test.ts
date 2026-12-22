@@ -31,6 +31,17 @@ describe("saveOnClose", () => {
     await s.flush();
   });
 
+  it("sends it again if the page stays, because nobody saw the answer", async () => {
+    vi.useFakeTimers();
+    const patch = vi.fn(async (_: unknown) => ({}));
+    const s = store(patch);
+    await saveOnClose(s);
+    s.set("a", 1);
+    window.dispatchEvent(new Event("pagehide"));
+    await vi.advanceTimersByTimeAsync(250);
+    expect(patch.mock.calls).toEqual([[{ a: 1 }], [{ a: 1 }]]);
+  });
+
   it("keeps the window of the desktop app open until everything is saved", async () => {
     Object.assign(window, { __TAURI_INTERNALS__: {} });
     let answer: () => void = () => {};
