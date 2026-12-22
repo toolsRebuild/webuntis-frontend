@@ -90,7 +90,7 @@ export const de: Dictionary = {
   // --- timetable -----------------------------------------------------------
   "Could not load the timetable: {error}": "Der Stundenplan konnte nicht geladen werden: {error}",
   "No lessons in this period.": "Keine Stunden in diesem Zeitraum.",
-  "All lessons are outside of the periods shown.": "Alle Stunden liegen außerhalb der angezeigten Stunden.",
+  "All lessons are outside of the periods shown.": "Der gesamte Unterricht liegt außerhalb der angezeigten Stunden.",
   "Default view": "Standardansicht",
   "Weekends": "Wochenenden",
   "Auto shows Saturday and Sunday only when there are lessons.": "Auto zeigt Samstag und Sonntag nur, wenn dort Unterricht ist.",

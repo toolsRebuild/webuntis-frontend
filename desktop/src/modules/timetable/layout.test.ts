@@ -74,8 +74,13 @@ describe("clipLessons", () => {
   });
 });
 
-describe("clipLessons without breaks", () => {
-  it("leaves out the neighbours of the period", () => {
+describe("clipLessons in detail", () => {
+  it("keeps an event that lasts the whole day", () => {
+    const trip = lesson("00:00", "00:00", "TRIP");
+    expect(clipLessons([trip], grid, 2, 2)).toEqual([trip]);
+  });
+
+  it("leaves out the neighbours of a period without breaks", () => {
     const p = [["08:00", "08:45"], ["08:45", "09:30"], ["09:30", "10:15"]].map(([start, end], i) => ({ index: i + 1, start, end }));
     expect(clipLessons(p, p, 2, 2)).toEqual([p[1]]);
   });

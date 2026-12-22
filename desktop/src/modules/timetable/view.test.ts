@@ -74,11 +74,19 @@ describe("timetable view", () => {
     const cancelled = lesson("2026-10-07", "08:00", "08:50", "MATH", { status: "cancelled", cancelled: true });
     expect((await day({ hideCancelled: true }, { lessons: [cancelled] })).textContent).toContain("No lessons in this period.");
     const holidays = [{ id: "1", name: "Made-up day", start: "2026-10-07", end: "2026-10-07" }];
-    expect((await day({ firstPeriod: 2 }, { holidays })).textContent).toContain("All lessons are outside of the periods shown.");
+    const both = (await day({ firstPeriod: 2 }, { holidays })).textContent;
+    expect(both).toContain("All lessons are outside of the periods shown.");
+    expect(both).toContain("Made-up day");
     expect((await day({}, { holidays, lessons: [] })).textContent).toContain("Made-up day");
     expect((await day({ hideCancelled: true }, { holidays, lessons: [cancelled] })).textContent).toContain("Made-up day");
     // a school without a time grid has no fixed periods to hide
-    expect((await day({ firstPeriod: 2, lastPeriod: 2 }, { timeGrid: [] })).querySelectorAll(".tt-lesson")).toHaveLength(1);
+    const lessons = [lesson("2026-10-07", "08:00", "08:50", "MATH"), lesson("2026-10-07", "10:00", "10:50", "CS")];
+    for (const limit of [{ firstPeriod: 2 }, { lastPeriod: 1 }]) {
+      expect((await day(limit, { timeGrid: [], lessons })).querySelectorAll(".tt-lesson")).toHaveLength(2);
+    }
+    // a hidden lesson on a day that is not on the page
+    const saturday = [lesson("2026-10-10", "08:00", "08:50", "MATH")];
+    expect((await day({ firstPeriod: 2 }, { lessons: saturday })).textContent).toContain("No lessons in this period.");
   });
 
   it("follows the settings", async () => {

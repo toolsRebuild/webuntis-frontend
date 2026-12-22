@@ -181,10 +181,11 @@ function buildGrid(ctx: AppContext, scope: Scope, snap: Snapshot, days: string[]
   const { axis, shown: lessons } = buildAxis(ctx, snap, all);
   const now = today();
 
-  // Holidays alone are worth a grid, but not when lessons were left out of it.
-  if (!lessons.length && (all.length || !days.some((d) => holidayOn(d, snap.holidays)))) {
-    return h("div", { class: "card empty" }, all.length ? ctx.i18n.t("All lessons are outside of the periods shown.") : ctx.i18n.t("No lessons in this period."));
-  }
+  const empty = (text: string) => h("div", { class: "card empty" }, text);
+  const hidden = !lessons.length && all.some((l) => days.includes(l.date));
+  const note = hidden ? empty(ctx.i18n.t("All lessons are outside of the periods shown.")) : null;
+  // Holidays alone are worth a grid.
+  if (!lessons.length && !days.some((d) => holidayOn(d, snap.holidays))) return note ?? empty(ctx.i18n.t("No lessons in this period."));
 
   const timeCol = h(
     "div",
@@ -237,12 +238,13 @@ function buildGrid(ctx: AppContext, scope: Scope, snap: Snapshot, days: string[]
     return h("div", { class: "tt-col" }, head, body);
   });
 
-  return h(
+  const grid = h(
     "div",
     { class: ["tt-grid", opt<boolean>(ctx, "compact") && "compact"], style: { "--tt-font": String(opt<number>(ctx, "fontScale")) } },
     h("div", { class: "tt-col tt-time-col" }, h("div", { class: "tt-dayhead" }), timeCol),
     columns,
   );
+  return note ? h("div", null, note, grid) : grid;
 }
 
 function lessonCell(

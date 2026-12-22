@@ -86,7 +86,7 @@ export function clipLessons<T extends { start: string; end: string }>(lessons: T
   const from = first > 0 ? shown[0].start : "";
   const to = last > 0 && last <= grid.length ? shown[shown.length - 1].end : "24:00";
   // An event until midnight ends at 00:00.
-  return lessons.filter((l) => (l.end > from || l.end < l.start) && l.start < to);
+  return lessons.filter((l) => (l.end > from || l.end === "00:00") && l.start < to);
 }
 
 export interface Placed<T> {
