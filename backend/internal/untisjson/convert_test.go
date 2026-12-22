@@ -130,3 +130,13 @@ func TestParseNow(t *testing.T) {
 		t.Errorf("now = %+v next = %+v", n.Now, n.Next)
 	}
 }
+
+func TestExamSource(t *testing.T) {
+	p, err := Parse([]byte(`{"exams":{"source":"timetable_fallback","exams":[]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := p.ToSnapshot("test", time.Time{}).Meta.ExamsBy; got != "timetable_fallback" {
+		t.Errorf("got source %q, want timetable_fallback", got)
+	}
+}

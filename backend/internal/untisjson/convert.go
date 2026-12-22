@@ -49,6 +49,7 @@ func (p *Payload) ToSnapshot(provider string, fetchedAt time.Time) *domain.Snaps
 		if ex.Error != "" {
 			s.Errors["exams"] = ex.Error
 		}
+		s.Meta.ExamsBy = ex.Source
 		for _, e := range ex.Exams {
 			s.Exams = append(s.Exams, exam(e))
 		}

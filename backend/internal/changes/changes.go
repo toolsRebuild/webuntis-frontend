@@ -38,8 +38,11 @@ type Change struct {
 // last snapshot in which untis could load it. A section that failed is empty
 // only because of the error. Compared, everything in it would be reported as
 // gone, and as new when it is back. The zero value compares with nothing.
+//
+// The CLI has a second source for the timetable and the exams when the first
+// one fails. They do not agree on every detail, so each has its own baseline.
 type Baseline struct {
-	timetable, exams, homework, messages *domain.Snapshot
+	last map[string]*domain.Snapshot // by section and source
 }
 
 // Advance lists the changes from the baseline to cur and makes cur the new
@@ -47,20 +50,24 @@ type Baseline struct {
 // homework are only compared on days both windows cover, so moving the window
 // is not a change.
 func (b *Baseline) Advance(cur *domain.Snapshot) []Change {
+	if b.last == nil {
+		b.last = map[string]*domain.Snapshot{}
+	}
 	var out []Change
-	compare := func(section string, base **domain.Snapshot, diff func(inBoth func(string) bool, old, cur *domain.Snapshot) []Change) {
+	compare := func(section, source string, diff func(inBoth func(string) bool, old, cur *domain.Snapshot) []Change) {
 		if _, failed := cur.Errors[section]; failed {
 			return
 		}
-		if old := *base; old != nil && old != cur {
+		key := section + "/" + source
+		if old := b.last[key]; old != nil && old != cur {
 			out = append(out, diff(window(old, cur), old, cur)...)
 		}
-		*base = cur
+		b.last[key] = cur
 	}
-	compare("timetable", &b.timetable, diffLessons)
-	compare("exams", &b.exams, diffExams)
-	compare("homework", &b.homework, diffHomework)
-	compare("messages", &b.messages, diffMessages)
+	compare("timetable", cur.Meta.TimetableBy, diffLessons)
+	compare("exams", cur.Meta.ExamsBy, diffExams)
+	compare("homework", "", diffHomework)
+	compare("messages", "", diffMessages)
 	sort.SliceStable(out, func(i, j int) bool {
 		return out[i].Date+out[i].Start < out[j].Date+out[j].Start
 	})

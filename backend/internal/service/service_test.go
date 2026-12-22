@@ -183,6 +183,21 @@ func TestRefreshComparesWithTheLastGoodTimetable(t *testing.T) {
 	}
 }
 
+func TestSwitchingTheProviderReportsNoChanges(t *testing.T) {
+	svc, store := setup(t, map[string]*countingProvider{
+		"sample": {name: "sample", room: "R1"}, "cli": {name: "cli", room: "R2"},
+	})
+	if _, _, err := svc.Refresh(context.Background(), true); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Patch(settings.Document{"backend": map[string]any{"provider": "cli"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, diff, err := svc.Refresh(context.Background(), true); err != nil || len(diff) != 0 {
+		t.Errorf("got %+v, %v, want no changes", diff, err)
+	}
+}
+
 func TestRefreshErrorIsReported(t *testing.T) {
 	p := &countingProvider{name: "sample", err: provider.Errorf(provider.KindLogin, "bad password")}
 	svc, _ := setup(t, map[string]*countingProvider{"sample": p})

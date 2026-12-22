@@ -276,3 +276,27 @@ func TestFailedSectionsAreNotCompared(t *testing.T) {
 		}
 	})
 }
+
+// When /api/exams fails, the CLI derives the exams from the timetable, without
+// their names and without an error.
+func TestSourcesAreNotComparedWithEachOther(t *testing.T) {
+	math := []domain.Element{{Short: "MATH"}}
+	api := func(rooms string) *domain.Snapshot {
+		s := snap("2026-10-05", "2026-10-09", lesson("2026-10-07", "08:00", "MATH", "AMB", rooms))
+		s.Exams = []domain.Exam{{ID: "1", Date: "2026-10-07", Name: "Test 1", Subjects: math}}
+		s.Meta.TimetableBy, s.Meta.ExamsBy = "rest_v1", "api"
+		return s
+	}
+	fallback := snap("2026-10-05", "2026-10-09")
+	fallback.Exams = []domain.Exam{{ID: "x", Date: "2026-10-07", Subjects: math}}
+	fallback.Meta.TimetableBy, fallback.Meta.ExamsBy = "jsonrpc", "timetable_fallback"
+
+	var b Baseline
+	b.Advance(api("R101"))
+	if got := b.Advance(fallback); len(got) != 0 {
+		t.Errorf("fallback: got %+v, want no changes", got)
+	}
+	if got := b.Advance(api("AULA")); len(got) != 1 || got[0].Kind != RoomChange {
+		t.Errorf("recovery: got %+v, want only the room change made meanwhile", got)
+	}
+}
