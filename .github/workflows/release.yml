@@ -140,6 +140,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write # both for the attestation
+      attestations: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -149,6 +151,11 @@ jobs:
           path: release
           merge-multiple: true
       - run: scripts/release.sh checksums
+      # Signed proof that this workflow built the files, see docs/install.md.
+      # Before the release, so that there is none without it.
+      - uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3.0.0
+        with:
+          subject-path: release/*
       - name: Release notes from the changelog
         run: scripts/release.sh notes "${GITHUB_REF_NAME#v}" > notes.md
       - name: Create the release
