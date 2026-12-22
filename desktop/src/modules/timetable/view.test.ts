@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { today } from "@/core/dates";
 import { Scope } from "@/core/reactive";
 import { settle, testContext } from "@/test/ctx";
-import { snapshot } from "@/test/fixtures";
+import { lesson, snapshot } from "@/test/fixtures";
 import timetable from "./index";
 
 async function render(settings: Record<string, unknown> = {}) {
@@ -58,6 +58,20 @@ describe("timetable view", () => {
     expect(subjects(await render({ timetable: { firstPeriod: 2, lastPeriod: 2 } }))).toEqual(["MATH", "CS", "ART"]);
     // the time scale has room for every lesson and ignores the periods
     expect(subjects(await render({ timetable: { layout: "proportional", firstPeriod: 2 } }))).toHaveLength(5);
+  });
+
+  it("says when all lessons are in hidden periods", async () => {
+    const day = async (settings: Record<string, unknown>, over = {}) => {
+      const snap = snapshot({ lessons: [lesson("2026-10-07", "08:00", "08:50", "MATH")], ...over });
+      const ctx = await testContext(snap, [timetable], { timetable: settings });
+      const el = timetable.route!.render(ctx, new Scope(), new URLSearchParams({ date: "2026-10-07", mode: "day" }));
+      await settle();
+      return el;
+    };
+    expect((await day({ firstPeriod: 2 })).textContent).toContain("All lessons are outside of the periods shown.");
+    expect((await day({}, { lessons: [] })).textContent).toContain("No lessons in this period.");
+    // a school without a time grid gets one from the lessons
+    expect((await day({}, { timeGrid: [] })).querySelectorAll(".tt-lesson")).toHaveLength(1);
   });
 
   it("follows the settings", async () => {

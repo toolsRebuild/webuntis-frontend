@@ -174,11 +174,12 @@ function buildAxis(ctx: AppContext, snap: Snapshot, lessons: Lesson[]): { axis: 
 }
 
 function buildGrid(ctx: AppContext, scope: Scope, snap: Snapshot, days: string[], mode: Mode): HTMLElement {
-  const { axis, shown: lessons } = buildAxis(ctx, snap, filterLessons(ctx, ctx.display.visibleLessons(snap.lessons)));
+  const all = filterLessons(ctx, ctx.display.visibleLessons(snap.lessons));
+  const { axis, shown: lessons } = buildAxis(ctx, snap, all);
   const now = today();
 
   if (!lessons.length && !days.some((d) => holidayOn(d, snap.holidays))) {
-    return h("div", { class: "card empty" }, ctx.i18n.t("No lessons in this period."));
+    return h("div", { class: "card empty" }, all.length ? ctx.i18n.t("All lessons are outside of the periods shown.") : ctx.i18n.t("No lessons in this period."));
   }
 
   const timeCol = h(
