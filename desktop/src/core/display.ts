@@ -1,4 +1,4 @@
-import type { Change, Element, Exam, Homework, Lesson } from "./api/types";
+import type { Change, ChangeKind, Element, Exam, Homework, Lesson } from "./api/types";
 import type { SettingsStore } from "./settings";
 
 /**
@@ -115,20 +115,22 @@ export class Display {
   }
 
   /**
-   * Changes in what the user wants to see, or wanted until now: a lesson whose
-   * subject is replaced by a hidden one would vanish without a word. Messages
-   * have no subject to filter by.
+   * Changes in what the user wants to see. A lesson whose subject changes
+   * comes as a dropped and an added one at the same time. If the new subject
+   * is hidden, the added one stays anyway, because the lesson would otherwise
+   * vanish without a word. Messages have no subject to filter by.
    */
   visibleChanges(changes: Change[]): Change[] {
     const hideCancelled = this.settings.get<boolean>("filters.hideCancelled", false);
     const hideRemoved = this.settings.get<boolean>("filters.hideRemoved", false);
-    return changes.filter((c) => {
-      if (c.kind === "message-new") return true;
-      if ((hideCancelled && c.cancelled) || (hideRemoved && c.removed)) return false;
-      const subjects = c.subjects ?? [];
-      const planned = subjects.flatMap((s) => (s.replaces ? [{ short: s.replaces, long: s.replacesLong }] : s.status === "REMOVED" ? [{ short: s.short, long: s.long }] : []));
-      return this.keep(subjects) || (planned.length > 0 && this.keep(planned));
-    });
+    const allowed = (c: Change) => !(hideCancelled && c.cancelled) && !(hideRemoved && c.removed);
+    const shown = (c: Change) => allowed(c) && this.keep(c.subjects ?? []);
+    const slot = (c: Change) => `${c.date} ${c.start}`;
+    const slots = (kind: ChangeKind) => new Set(changes.filter((c) => c.kind === kind && shown(c)).map(slot));
+    const dropped = slots("lesson-dropped");
+    const added = slots("lesson-added");
+    const replacesShown = (c: Change) => c.kind === "lesson-added" && allowed(c) && dropped.has(slot(c)) && !added.has(slot(c));
+    return changes.filter((c) => c.kind === "message-new" || shown(c) || replacesShown(c));
   }
 
   /**

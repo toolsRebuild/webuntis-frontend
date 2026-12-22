@@ -84,13 +84,23 @@ describe("visibleChanges", () => {
     expect(d.visibleChanges([c])).toEqual([c]);
   });
 
-  it("tell when a subject the user attends is replaced by a hidden one", async () => {
-    const d = await display({ filters: { mode: "only", subjects: ["MATH"] } });
-    const replaced: Change[] = [
-      { kind: "lesson-added", subjects: [{ short: "GEO", replaces: "MATH" }] },
-      { kind: "lesson-added", subjects: [{ short: "MATH", status: "REMOVED" }, { short: "GEO" }] },
-    ];
-    expect(d.visibleChanges([...replaced, { kind: "lesson-added", subjects: [{ short: "GEO", replaces: "ENG" }] }])).toEqual(replaced);
+  describe("when the subject of a lesson changes", () => {
+    const at = { date: "2026-10-05", start: "08:00" };
+    const dropped = (...subjects: string[]): Change => ({ ...at, ...change("lesson-dropped", ...subjects) });
+    const added = (...subjects: string[]): Change => ({ ...at, ...change("lesson-added", ...subjects) });
+    const onlyMath = { filters: { mode: "only", subjects: ["MATH"] } };
+    const hideRel = { subjects: { custom: { REL: { hidden: true } } } };
+
+    it.each<[string, Record<string, unknown>, Change[], ChangeKind[]]>([
+      ["tell that a hidden one replaces a shown one", onlyMath, [added("GEO"), dropped("MATH")], ["lesson-added", "lesson-dropped"]],
+      ["do not mix up lessons at other times", onlyMath, [{ ...added("GEO"), start: "09:00" }, dropped("MATH")], ["lesson-dropped"]],
+      ["tell a new one that is shown only once", onlyMath, [added("GEO"), added("MATH", "ART"), dropped("MATH")], ["lesson-added", "lesson-dropped"]],
+      ["stay quiet about a lesson that was hidden before as well", hideRel, [added("REL", "GEO"), dropped("REL", "ETH")], []],
+      ["stay quiet about a cancelled replacement", { filters: { ...onlyMath.filters, hideCancelled: true } }, [{ ...added("GEO"), cancelled: true }, dropped("MATH")], ["lesson-dropped"]],
+      ["stay quiet about later changes of the hidden one", hideRel, [{ ...at, kind: "room-change", subjects: [{ short: "REL", replaces: "MATH" }] }], []],
+    ])("%s", async (_, settings, changes, want) => {
+      expect((await display(settings)).visibleChanges(changes).map((c) => c.kind)).toEqual(want);
+    });
   });
 });
 
