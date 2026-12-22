@@ -235,6 +235,75 @@ describe("DataService", () => {
     expect(data.error.get()).toBeNull();
   });
 
+  it("shows an older answer after a newer load has failed, and keeps the error", async () => {
+    const { overview, calls } = controlledOverview();
+    const refresh = vi.fn().mockRejectedValue(new ApiError("unreachable", "timeout", 502));
+    const { data } = setup({ overview, refresh });
+    const first = data.loadOverview();
+    await expect(data.refresh()).rejects.toThrow("timeout");
+    calls[0].resolve(from("first"));
+    await first;
+    expect([data.overview.get()?.meta.provider, data.error.get()?.message]).toEqual(["first", "timeout"]);
+  });
+
+  it.each(["answer", "failure"])("drops the %s of a fresh load for days that are no longer shown", async (kind) => {
+    const days = (provider: string, to: string) => snapshot({ meta: { ...snapshot().meta, provider, from: "2026-10-01", to } });
+    const { overview, calls } = controlledOverview();
+    const { data, emit } = setup({ overview });
+    data.start();
+    calls[0].resolve(days("start", "2026-12-01"));
+    await tick();
+    const retry = data.loadOverview(true);
+    emit({ type: "snapshot", at: "", data: { from: "2026-10-01", to: "2027-01-01" } }); // "Days ahead" was changed
+    calls[2].resolve(days("new", "2027-01-01"));
+    await tick();
+    if (kind === "answer") calls[1].resolve(days("old", "2026-12-01"));
+    else calls[1].reject(new ApiError("unreachable", "timeout", 502));
+    await retry;
+    expect([data.overview.get()?.meta.provider, data.error.get()]).toEqual(["new", null]);
+  });
+
+  it("drops a fresh answer of the old source after a switch", async () => {
+    const { overview, calls } = controlledOverview();
+    const { data, emit } = setup({ overview });
+    data.start();
+    const retry = data.loadOverview(true);
+    emit({ type: "provider", at: "" });
+    calls[1].resolve(from("sample"));
+    await retry;
+    expect(data.overview.get()).toBeNull();
+  });
+
+  it("does not let an older cached answer replace a fresh one", async () => {
+    const { overview, calls } = controlledOverview();
+    const { data } = setup({ overview });
+    const loads = [data.loadOverview(true), data.loadOverview(), data.loadOverview()];
+    for (const [i, name] of [[2, "cached"], [0, "fresh"], [1, "older"]] as const) {
+      calls[i].resolve(from(name));
+      await loads[i];
+    }
+    expect(data.overview.get()?.meta.provider).toBe("fresh");
+  });
+
+  it.each(["answer", "failure"])("shows the %s of the refresh button that a cached answer has overtaken", async (kind) => {
+    const answer = deferred<{ snapshot: ReturnType<typeof snapshot>; changes: never[] }>();
+    const { data } = setup({ refresh: vi.fn(() => answer.promise) });
+    const refresh = data.refresh().catch(() => undefined);
+    await data.loadOverview();
+    if (kind === "answer") answer.resolve({ snapshot: from("fresh"), changes: [] });
+    else answer.reject(new ApiError("unreachable", "timeout", 502));
+    await refresh;
+    expect(kind === "answer" ? data.overview.get()?.meta.provider : data.error.get()?.message).toBe(kind === "answer" ? "fresh" : "timeout");
+  });
+
+  it("clears the error when the refresh button works again", async () => {
+    const refresh = vi.fn().mockRejectedValueOnce(new ApiError("unreachable", "timeout", 502)).mockResolvedValue({ snapshot: from("fresh"), changes: [] });
+    const { data } = setup({ refresh });
+    await expect(data.refresh()).rejects.toThrow("timeout");
+    await data.refresh();
+    expect(data.error.get()).toBeNull();
+  });
+
   it("asks again for a window that could not be loaded", async () => {
     const snapshotFn = vi.fn().mockRejectedValueOnce(new ApiError("unreachable", "timeout", 502)).mockResolvedValue(snapshot());
     const { data } = setup({ snapshot: snapshotFn });

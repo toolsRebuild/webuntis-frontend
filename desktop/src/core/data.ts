@@ -44,10 +44,12 @@ export class DataService {
   // answered in any order. They are numbered as they start, so that an older
   // answer never replaces a newer one. A fresh one comes from WebUntis and only
   // counts as older than other fresh ones: untisd answers the rest from its
-  // cache at once, however late they start.
+  // cache at once, however late they start. That is not true once the window
+  // has moved, see dropOldWindow().
   private started = 0;
   private shown = 0;
   private shownFresh = 0;
+  private failed = 0;
   private running = 0;
 
   constructor(
@@ -83,6 +85,7 @@ export class DataService {
             // Published after every successful background refresh, which also
             // moves lastRefresh/nextRefresh and clears lastError.
             this.invalidate();
+            this.dropOldWindow(ev.data as Partial<Snapshot["meta"]> | undefined);
             void this.loadOverview();
             void this.loadStatus();
             break;
@@ -142,23 +145,41 @@ export class DataService {
     this.loadingSig.set(this.running > 0);
   }
 
-  /** Whether to show the answer to load n: not if a newer one is shown. */
-  private claim(n: number, fresh: boolean): boolean {
-    if (n < (fresh ? this.shownFresh : this.shown)) return false;
+  /**
+   * After a change of the days to load, or at midnight: fresh loads that are
+   * still running asked WebUntis for the old days.
+   */
+  private dropOldWindow(now: Partial<Snapshot["meta"]> | undefined): void {
+    const meta = this.overviewSig.get()?.meta;
+    if (now && meta && (now.from !== meta.from || now.to !== meta.to)) this.shownFresh = ++this.started;
+  }
+
+  private outdated(n: number, fresh: boolean): boolean {
+    return n < (fresh ? this.shownFresh : this.shown);
+  }
+
+  /** Shows the answer to load n, unless a newer one is there. */
+  private show(n: number, fresh: boolean, snap: Snapshot): void {
+    if (this.outdated(n, fresh)) return;
     this.shown = Math.max(this.shown, n);
     if (fresh) this.shownFresh = n;
-    return true;
+    this.overviewSig.set(snap);
+    if (n > this.failed) this.errorSig.set(null);
+  }
+
+  /** Shows why load n failed. Older data may still arrive and is shown then. */
+  private fail(n: number, fresh: boolean, err: unknown): void {
+    if (this.outdated(n, fresh)) return;
+    this.failed = Math.max(this.failed, n);
+    this.errorSig.set(toErrorInfo(err));
   }
 
   async loadOverview(fresh = false): Promise<void> {
     const n = this.begin();
     try {
-      const snap = await this.api.overview(fresh);
-      if (!this.claim(n, fresh)) return;
-      this.overviewSig.set(snap);
-      this.errorSig.set(null);
+      this.show(n, fresh, await this.api.overview(fresh));
     } catch (err) {
-      if (this.claim(n, fresh)) this.errorSig.set(toErrorInfo(err));
+      this.fail(n, fresh, err);
     } finally {
       this.end();
     }
@@ -170,14 +191,11 @@ export class DataService {
     try {
       const res = await this.api.refresh();
       this.invalidate();
-      if (this.claim(n, true)) {
-        this.overviewSig.set(res.snapshot);
-        this.errorSig.set(null);
-      }
+      this.show(n, true, res.snapshot);
       void this.loadStatus();
       return res.changes;
     } catch (err) {
-      if (this.claim(n, true)) this.errorSig.set(toErrorInfo(err));
+      this.fail(n, true, err);
       throw err;
     } finally {
       this.end();
