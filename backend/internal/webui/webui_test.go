@@ -58,15 +58,12 @@ func TestAssetsAndMisses(t *testing.T) {
 	}
 }
 
-func TestSecurityHeaders(t *testing.T) {
+func TestContentPolicy(t *testing.T) {
 	h := Handler(site)
 	for _, r := range [][2]string{{"GET", "/"}, {"GET", "/assets/app-1a2.js"}, {"GET", "/nope"}, {"POST", "/"}} {
 		res := get(t, h, r[0], r[1])
 		if got := res.Header.Get("Content-Security-Policy"); got != contentPolicy {
 			t.Errorf("%s %s: got policy %q, want %q", r[0], r[1], got, contentPolicy)
-		}
-		if got := res.Header.Get("X-Content-Type-Options"); got != "nosniff" {
-			t.Errorf("%s %s: got X-Content-Type-Options %q, want nosniff", r[0], r[1], got)
 		}
 	}
 }
@@ -88,7 +85,12 @@ func TestPolicyMatchesTheDesktopApp(t *testing.T) {
 	if err := json.Unmarshal(data, &conf); err != nil {
 		t.Fatal(err)
 	}
-	want := strings.Replace(conf.App.Security.CSP, " ipc: http://ipc.localhost http://127.0.0.1:*;", ";", 1) + "; frame-ancestors 'none'"
+	const toAPI = " ipc: http://ipc.localhost http://127.0.0.1:*;"
+	before, after, ok := strings.Cut(conf.App.Security.CSP, toAPI)
+	if !ok {
+		t.Fatalf("the desktop policy %q has no %q: its way to the API changed, so change it here too", conf.App.Security.CSP, toAPI)
+	}
+	want := before + ";" + after + "; frame-ancestors 'none'"
 	if contentPolicy != want {
 		t.Errorf("got policy %q, want that of the desktop app %q", contentPolicy, want)
 	}
