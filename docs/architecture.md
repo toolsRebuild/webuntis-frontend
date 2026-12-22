@@ -85,8 +85,8 @@ On start `untisd` prints `{"port", "token", "version"}` as its first
 line. The Tauri shell reads it and passes it to the frontend
 (`backend_info` command). When `untisd` crashes, the shell starts it again
 with the same address and token, so that the open page goes on by itself.
-After a pause of more than three seconds it gets new ones and the page is
-loaded again: the page keeps trying the old address, where another program
+After more than three seconds without a backend it gets new ones and the page
+is loaded again: the page keeps trying the old address, where another program
 could wait for the token. After more than five crashes in five minutes the
 shell gives up, and the start screen shows a Retry button (`retry_backend`
 command).

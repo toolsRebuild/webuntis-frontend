@@ -318,7 +318,7 @@ func TestLateAnswerForAnotherWindow(t *testing.T) {
 	ahead(60)
 	want := refresh(false)
 	ahead(7)
-	p.delay = 100 * time.Millisecond
+	p.gate, p.holdFresh = make(chan struct{}), true
 	late := make(chan string, 1)
 	go func() { late <- refresh(true) }()
 	for p.calls.Load() < 2 {
@@ -326,6 +326,7 @@ func TestLateAnswerForAnotherWindow(t *testing.T) {
 	}
 	ahead(60)
 	refresh(false) // from the cache
+	close(p.gate)
 	if got := <-late; got != want {
 		t.Errorf("late answer: got a window up to %s, want %s", got, want)
 	}

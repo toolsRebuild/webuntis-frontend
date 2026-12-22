@@ -26,6 +26,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"runtime"
+	"sync"
 	"syscall"
 	"time"
 
@@ -190,6 +191,14 @@ func run() error {
 		// Stopping ends the event streams and the CLI calls of requests.
 		BaseContext: func(net.Listener) context.Context { return ctx },
 	}
+	var unused sync.Map // connections without a request so far
+	srv.ConnState = func(c net.Conn, state http.ConnState) {
+		if state == http.StateNew {
+			unused.Store(c, nil)
+			return
+		}
+		unused.Delete(c)
+	}
 
 	hello, _ := json.Marshal(map[string]any{
 		"port": ln.Addr().(*net.TCPAddr).Port, "token": *token, "version": version,
@@ -236,6 +245,8 @@ func run() error {
 	}
 	shutdown, cancel := context.WithTimeout(context.Background(), grace)
 	defer cancel()
+	// Browsers open spare connections, which Shutdown would wait for.
+	unused.Range(func(c, _ any) bool { _ = c.(net.Conn).Close(); return true })
 	err = srv.Shutdown(shutdown)
 	if !restarting {
 		return err

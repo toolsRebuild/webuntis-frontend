@@ -79,7 +79,7 @@ describe("UpdateService", () => {
     expect(update.status.get()?.state).toBe("downloading");
     bus.emit("update", status({ seq: 6, state: "done", latest: "1.1.0" }));
     expect(update.status.get()?.state).toBe("done");
-    // a restarted backend counts from the start again, as another version
+    // backends up to 1.3.1 counted from the start again
     bus.emit("update", status({ seq: 1, current: "1.1.0" }));
     expect(update.status.get()).toMatchObject({ current: "1.1.0", state: "idle" });
   });
