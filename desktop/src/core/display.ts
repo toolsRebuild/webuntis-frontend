@@ -1,4 +1,4 @@
-import type { Change, ChangeKind, Element, Exam, Homework, Lesson } from "./api/types";
+import type { Change, Element, Exam, Homework, Lesson } from "./api/types";
 import type { SettingsStore } from "./settings";
 
 /**
@@ -45,6 +45,17 @@ export function autoColor(code: string): string {
 function matchesEntry(el: Element, entry: string): boolean {
   const e = entry.trim().toLowerCase();
   return el.short.toLowerCase() === e || (el.long ?? "").toLowerCase() === e;
+}
+
+function overlap(a: Change, b: Change): boolean {
+  if (a.date !== b.date) return false;
+  return a.start === b.start || ((a.start ?? "") < (b.end ?? "") && (b.start ?? "") < (a.end ?? ""));
+}
+
+/** An added and a dropped lesson that differ only in their info text. */
+function sameLesson(a: Change, b: Change): boolean {
+  const codes = (c: Change) => (c.subjects ?? []).filter((s) => s.status !== "REMOVED").map((s) => s.short).sort().join();
+  return overlap(a, b) && codes(a) === codes(b);
 }
 
 export class Display {
@@ -116,21 +127,25 @@ export class Display {
 
   /**
    * Changes in what the user wants to see. A lesson whose subject changes
-   * comes as a dropped and an added one at the same time. If the new subject
-   * is hidden, the added one stays anyway, because the lesson would otherwise
-   * vanish without a word. Messages have no subject to filter by.
+   * comes as a dropped and an added one. If the new subject is hidden, the
+   * added one stays anyway, because the lesson would otherwise vanish without a
+   * word. Messages have no subject to filter by.
    */
   visibleChanges(changes: Change[]): Change[] {
     const hideCancelled = this.settings.get<boolean>("filters.hideCancelled", false);
     const hideRemoved = this.settings.get<boolean>("filters.hideRemoved", false);
     const allowed = (c: Change) => !(hideCancelled && c.cancelled) && !(hideRemoved && c.removed);
     const shown = (c: Change) => allowed(c) && this.keep(c.subjects ?? []);
-    const slot = (c: Change) => `${c.date} ${c.start}`;
-    const slots = (kind: ChangeKind) => new Set(changes.filter((c) => c.kind === kind && shown(c)).map(slot));
-    const dropped = slots("lesson-dropped");
-    const added = slots("lesson-added");
-    const replacesShown = (c: Change) => c.kind === "lesson-added" && allowed(c) && dropped.has(slot(c)) && !added.has(slot(c));
-    return changes.filter((c) => c.kind === "message-new" || shown(c) || replacesShown(c));
+
+    const added = changes.filter((c) => c.kind === "lesson-added");
+    const dropped = changes.filter((c) => c.kind === "lesson-dropped");
+    const gone = dropped.filter((d) => shown(d) && !added.some((a) => sameLesson(a, d)));
+    const came = added.filter((a) => shown(a) && !dropped.some((d) => sameLesson(a, d)));
+    // A hidden lesson in the place of a shown one that nothing else shown took.
+    const replacing = added.filter(
+      (a) => allowed(a) && !dropped.some((d) => sameLesson(a, d)) && gone.some((d) => overlap(a, d) && !came.some((other) => overlap(other, d))),
+    );
+    return changes.filter((c) => c.kind === "message-new" || shown(c) || replacing.includes(c));
   }
 
   /**

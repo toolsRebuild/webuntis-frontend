@@ -96,6 +96,10 @@ describe("visibleChanges", () => {
       ["do not mix up lessons at other times", onlyMath, [{ ...added("GEO"), start: "09:00" }, dropped("MATH")], ["lesson-dropped"]],
       ["tell a new one that is shown only once", onlyMath, [added("GEO"), added("MATH", "ART"), dropped("MATH")], ["lesson-added", "lesson-dropped"]],
       ["stay quiet about a lesson that was hidden before as well", hideRel, [added("REL", "GEO"), dropped("REL", "ETH")], []],
+      ["tell that a longer event replaces a shown one", onlyMath, [{ ...added(), end: "10:50" }, { ...dropped("MATH"), start: "08:55", end: "09:45" }], ["lesson-added", "lesson-dropped"]],
+      ["tell it also when a parallel lesson gets an info text", hideRel, [added("REL"), added("ENG"), dropped("ENG"), dropped("MATH")], ["lesson-added", "lesson-added", "lesson-dropped", "lesson-dropped"]],
+      ["stay quiet when the shown one is only cancelled with an info text", { ...hideRel, filters: { hideCancelled: true } }, [added("REL"), { ...added("MATH"), cancelled: true }, dropped("MATH")], ["lesson-dropped"]],
+      ["do not mix up days", onlyMath, [{ ...added("GEO"), date: "2026-10-06" }, dropped("MATH")], ["lesson-dropped"]],
       ["stay quiet about a cancelled replacement", { filters: { ...onlyMath.filters, hideCancelled: true } }, [{ ...added("GEO"), cancelled: true }, dropped("MATH")], ["lesson-dropped"]],
       ["stay quiet about later changes of the hidden one", hideRel, [{ ...at, kind: "room-change", subjects: [{ short: "REL", replaces: "MATH" }] }], []],
     ])("%s", async (_, settings, changes, want) => {

@@ -84,19 +84,20 @@ func TestChangesCarryTheirSubjects(t *testing.T) {
 // With an info text a cancellation is a new lesson that is cancelled.
 func TestChangesCarryTheStateOfTheLesson(t *testing.T) {
 	l := lesson("2026-10-05", "08:00", "MATH", "AMB", "R101")
+	l.End = "08:50"
 	gone := l
 	gone.Cancelled, gone.Removed, gone.Info = true, true, "Training course"
 	planned, cancelled := snap("2026-10-05", "2026-10-09", l), snap("2026-10-05", "2026-10-09", gone)
 	got := kinds(Diff(planned, cancelled))
-	if c := got[LessonAdded]; !c.Cancelled || !c.Removed {
-		t.Errorf("added: got %+v, want it cancelled and removed", c)
+	if c := got[LessonAdded]; !c.Cancelled || !c.Removed || c.End != "08:50" {
+		t.Errorf("added: got %+v, want it cancelled and removed, until 08:50", c)
 	}
 	if c := got[LessonDropped]; c.Cancelled || c.Removed {
 		t.Errorf("dropped: got %+v, want the state it had", c)
 	}
 	// and the other way round, once the lesson takes place after all
-	if c := kinds(Diff(cancelled, planned))[LessonDropped]; !c.Cancelled || !c.Removed {
-		t.Errorf("dropped: got %+v, want it cancelled and removed", c)
+	if c := kinds(Diff(cancelled, planned))[LessonDropped]; !c.Cancelled || !c.Removed || c.End != "08:50" {
+		t.Errorf("dropped: got %+v, want it cancelled and removed, until 08:50", c)
 	}
 }
 
