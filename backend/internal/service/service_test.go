@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/seesee010/webuntis-frontend/backend/internal/changes"
 	"github.com/seesee010/webuntis-frontend/backend/internal/domain"
 	"github.com/seesee010/webuntis-frontend/backend/internal/events"
 	"github.com/seesee010/webuntis-frontend/backend/internal/provider"
@@ -25,26 +27,36 @@ type countingProvider struct {
 	mu    sync.Mutex
 	room  string
 	err   error
+	// gate, when set, holds back calls that are not fresh until it is closed.
+	// They answer with what was known when they started, like the CLI does
+	// from its cache.
+	gate chan struct{}
+	// holdFresh holds back the fresh ones too.
+	holdFresh bool
 }
 
 func (p *countingProvider) Name() string { return p.name }
 
 func (p *countingProvider) Snapshot(ctx context.Context, q provider.Query) (*domain.Snapshot, error) {
+	p.mu.Lock()
+	gate, room, err := p.gate, p.room, p.err
+	p.mu.Unlock()
 	p.calls.Add(1)
+	if gate != nil && (!q.Fresh || p.holdFresh) {
+		<-gate
+	}
 	time.Sleep(p.delay)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.err != nil {
-		return nil, p.err
+	if err != nil {
+		return nil, err
 	}
 	d := q.From.Format("2006-01-02")
 	return (&domain.Snapshot{
 		Meta: domain.Meta{Provider: p.name, From: d, To: q.To.Format("2006-01-02")},
 		Lessons: []domain.Lesson{{ID: "1", Date: d, Start: "08:00",
-			Subjects: []domain.Element{{Short: "MATH"}}, Rooms: []domain.Element{{Short: p.room}}}},
+			Subjects: []domain.Element{{Short: "MATH"}}, Rooms: []domain.Element{{Short: room}}}},
 	}).Ensure(), nil
 }
 
@@ -161,6 +173,318 @@ func TestCacheIsBounded(t *testing.T) {
 	}
 }
 
+// "Refresh now" during a background refresh, which may answer from the CLI's
+// cache: it needs its own call, and the older answer must not come back.
+func TestRefreshNowOvertakesTheBackgroundRefresh(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error  // of the background refresh
+		days int32  // that pass before "Refresh now"
+		want string // kind of the change it finds
+	}{
+		{"older data", nil, 0, changes.RoomChange},
+		{"older failure", provider.Errorf(provider.KindUnreachable, "no connection"), 0, changes.RoomChange},
+		{"older window", nil, 1, changes.LessonAdded}, // the lesson is on the window's first day
+		{"older failure and window", provider.Errorf(provider.KindUnreachable, "no connection"), 1, changes.LessonAdded},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := &countingProvider{name: "sample", room: "R1"}
+			svc, _ := setup(t, map[string]*countingProvider{"sample": p})
+			ctx := context.Background()
+			if _, _, err := svc.Refresh(ctx, true); err != nil {
+				t.Fatal(err)
+			}
+			var days atomic.Int32
+			expired := time.Now().Add(svc.ttl())
+			svc.now = func() time.Time { return expired.AddDate(0, 0, int(days.Load())) }
+
+			p.mu.Lock()
+			p.gate, p.err = make(chan struct{}), tc.err
+			p.mu.Unlock()
+			type result struct {
+				diff []changes.Change
+				err  error
+			}
+			background, joined := make(chan result, 1), make(chan result, 1)
+			refresh := func(fresh bool, to chan result) {
+				_, diff, err := svc.Refresh(ctx, fresh)
+				to <- result{diff, err}
+			}
+			go refresh(false, background)
+			for p.calls.Load() < 2 {
+				time.Sleep(time.Millisecond)
+			}
+
+			days.Store(tc.days)
+			p.mu.Lock()
+			p.room, p.err = "R2", nil
+			p.mu.Unlock()
+			go refresh(true, joined)
+			select {
+			case r := <-joined:
+				if r.err != nil || len(r.diff) != 1 || r.diff[0].Kind != tc.want {
+					t.Errorf("refresh now: got %+v, want one %s", r, tc.want)
+				}
+			case <-time.After(5 * time.Second):
+				close(p.gate)
+				t.Fatal("refresh now waits for the background refresh, want its own call")
+			}
+
+			close(p.gate)
+			if r := <-background; r.err != nil || len(r.diff) != 0 {
+				t.Errorf("background refresh: got %+v, want no changes", r)
+			}
+			if st := svc.Status(); st.LastError != nil {
+				t.Errorf("status: got error %+v, want none", st.LastError)
+			}
+			if snap, err := svc.Overview(ctx, false); err != nil || snap.Lessons[0].Rooms[0].Short != "R2" {
+				t.Errorf("overview: got %+v, %v, want R2", snap, err)
+			}
+			snap, diff, err := svc.Refresh(ctx, false)
+			if err != nil || len(diff) != 0 || snap.Lessons[0].Rooms[0].Short != "R2" {
+				t.Errorf("next refresh: got %+v, %+v, %v, want R2 and no changes", snap, diff, err)
+			}
+			if n := p.calls.Load(); n != 3 {
+				t.Errorf("provider called %d times, want 3", n)
+			}
+		})
+	}
+}
+
+// Loading and storing the overview are two steps, and "Refresh now" can come in
+// between.
+func TestOlderAnswerIsStoredLate(t *testing.T) {
+	p := &countingProvider{name: "sample", room: "R1"}
+	svc, _ := setup(t, map[string]*countingProvider{"sample": p})
+	ctx := context.Background()
+	loaded, goOn := make(chan struct{}), make(chan struct{})
+	first := true
+	svc.now = func() time.Time {
+		// Refresh reads the clock again, without the lock, once the data is there
+		if p.calls.Load() == 1 && first && svc.mu.TryLock() {
+			done := len(svc.cache) == 1
+			svc.mu.Unlock()
+			if done {
+				first = false
+				close(loaded)
+				<-goOn
+			}
+		}
+		return time.Now()
+	}
+	background := make(chan *domain.Snapshot, 1)
+	go func() { snap, _, _ := svc.Refresh(ctx, false); background <- snap }()
+	<-loaded
+	p.mu.Lock()
+	p.room = "R2"
+	p.mu.Unlock()
+	if _, _, err := svc.Refresh(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	close(goOn)
+	if snap := <-background; snap.Lessons[0].Rooms[0].Short != "R2" {
+		t.Errorf("background refresh: got room %s, want the newer R2", snap.Lessons[0].Rooms[0].Short)
+	}
+	if _, diff, _ := svc.Refresh(ctx, false); len(diff) != 0 {
+		t.Errorf("next refresh: got %+v, want no changes", diff)
+	}
+}
+
+func TestAnswersWithTheNewProvider(t *testing.T) {
+	for name, get := range map[string]func(*Service, context.Context) (*domain.Snapshot, error){
+		"refresh": func(s *Service, ctx context.Context) (*domain.Snapshot, error) {
+			snap, _, err := s.Refresh(ctx, true)
+			return snap, err
+		},
+		"overview": func(s *Service, ctx context.Context) (*domain.Snapshot, error) { return s.Overview(ctx, true) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			sample := &countingProvider{name: "sample", gate: make(chan struct{}), holdFresh: true}
+			cli := &countingProvider{name: "cli"}
+			svc, store := setup(t, map[string]*countingProvider{"sample": sample, "cli": cli})
+			done := make(chan *domain.Snapshot, 1)
+			go func() { snap, _ := get(svc, context.Background()); done <- snap }()
+			for sample.calls.Load() < 1 {
+				time.Sleep(time.Millisecond)
+			}
+			if err := store.Patch(settings.Document{"backend": map[string]any{"provider": "cli"}}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := svc.Overview(context.Background(), false); err != nil { // fills the cache
+				t.Fatal(err)
+			}
+			close(sample.gate)
+			if snap := <-done; snap.Meta.Provider != "cli" {
+				t.Errorf("got data of %s, want cli", snap.Meta.Provider)
+			}
+			if n := cli.calls.Load(); n != 2 {
+				t.Errorf("cli called %d times, want 2: a fresh request stays fresh", n)
+			}
+		})
+	}
+}
+
+// The window can go back to one that is still cached and older than the
+// overview, for example when "Look ahead" is changed back and forth.
+func TestWindowChangedBack(t *testing.T) {
+	p := &countingProvider{name: "sample", room: "R1"}
+	svc, store := setup(t, map[string]*countingProvider{"sample": p})
+	ch, cancel := svc.Bus().Subscribe(20)
+	defer cancel()
+	for _, days := range []int{60, 7, 60} {
+		if err := store.Patch(settings.Document{"backend": map[string]any{"daysAhead": days}}); err != nil {
+			t.Fatal(err)
+		}
+		for len(ch) > 0 {
+			<-ch
+		}
+		snap, _, err := svc.Refresh(context.Background(), false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := svc.OverviewQuery(false).To.Format("2006-01-02"); snap.Meta.To != want {
+			t.Errorf("%d days: got a window up to %s, want %s", days, snap.Meta.To, want)
+		}
+		if len(ch) == 0 {
+			t.Errorf("%d days: got no snapshot event", days)
+		}
+	}
+}
+
+// "Refresh now" may still run for a window that is no longer the current one.
+func TestLateAnswerForAnotherWindow(t *testing.T) {
+	p := &countingProvider{name: "sample", room: "R1"}
+	svc, store := setup(t, map[string]*countingProvider{"sample": p})
+	ahead := func(days int) {
+		t.Helper()
+		if err := store.Patch(settings.Document{"backend": map[string]any{"daysAhead": days}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	refresh := func(fresh bool) string {
+		snap, _, err := svc.Refresh(context.Background(), fresh)
+		if err != nil {
+			t.Error(err)
+			return ""
+		}
+		return snap.Meta.To
+	}
+	ahead(60)
+	want := refresh(false)
+	ahead(7)
+	p.delay = 100 * time.Millisecond
+	late := make(chan string, 1)
+	go func() { late <- refresh(true) }()
+	for p.calls.Load() < 2 {
+		time.Sleep(time.Millisecond)
+	}
+	ahead(60)
+	refresh(false) // from the cache
+	if got := <-late; got != want {
+		t.Errorf("late answer: got a window up to %s, want %s", got, want)
+	}
+}
+
+func TestRefreshNowWhileTheWindowChanges(t *testing.T) {
+	p := &countingProvider{name: "sample", room: "R1"}
+	svc, store := setup(t, map[string]*countingProvider{"sample": p})
+	ctx := context.Background()
+	ahead := func(days int) {
+		t.Helper()
+		if err := store.Patch(settings.Document{"backend": map[string]any{"daysAhead": days}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, days := range []int{30, 60} {
+		ahead(days)
+		if _, _, err := svc.Refresh(ctx, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p.room, p.gate, p.holdFresh = "R2", make(chan struct{}), true
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		snap, diff, err := svc.Refresh(ctx, true)
+		if err != nil || len(diff) != 1 || snap.Lessons[0].Rooms[0].Short != "R2" {
+			t.Errorf("refresh now: got %+v, %+v, %v, want R2 and one change", snap, diff, err)
+		}
+	}()
+	for p.calls.Load() < 3 {
+		time.Sleep(time.Millisecond)
+	}
+	ahead(30)
+	if _, _, err := svc.Refresh(ctx, false); err != nil { // the background loop, from the cache
+		t.Fatal(err)
+	}
+	close(p.gate)
+	<-done
+}
+
+// The page that asked is gone, so nobody needs the data of the new source.
+func TestNoCallOfTheNewProviderForACancelledRefresh(t *testing.T) {
+	sample := &countingProvider{name: "sample", gate: make(chan struct{}), holdFresh: true}
+	cli := &countingProvider{name: "cli"}
+	svc, store := setup(t, map[string]*countingProvider{"sample": sample, "cli": cli})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { _, _, err := svc.Refresh(ctx, true); done <- err }()
+	for sample.calls.Load() < 1 {
+		time.Sleep(time.Millisecond)
+	}
+	if err := store.Patch(settings.Document{"backend": map[string]any{"provider": "cli"}}); err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	close(sample.gate)
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Errorf("got %v, want the cancellation", err)
+	}
+	if n := cli.calls.Load(); n != 0 {
+		t.Errorf("cli called %d times, want 0", n)
+	}
+}
+
+func TestOlderSuccessKeepsTheErrorOfANewerCall(t *testing.T) {
+	p := &countingProvider{name: "sample", gate: make(chan struct{})}
+	svc, _ := setup(t, map[string]*countingProvider{"sample": p})
+	background := make(chan error, 1)
+	go func() { _, _, err := svc.Refresh(context.Background(), false); background <- err }()
+	for p.calls.Load() < 1 {
+		time.Sleep(time.Millisecond)
+	}
+	p.mu.Lock()
+	p.err = provider.Errorf(provider.KindUnreachable, "no connection")
+	p.mu.Unlock()
+	if _, _, err := svc.Refresh(context.Background(), true); err == nil {
+		t.Fatal("refresh now: got no error")
+	}
+	close(p.gate)
+	if err := <-background; err != nil {
+		t.Fatal(err)
+	}
+	if svc.Status().LastError == nil {
+		t.Error("the older answer hides the error of the newer call")
+	}
+}
+
+func TestRequestJoinsAFreshCall(t *testing.T) {
+	p := &countingProvider{name: "sample", delay: 50 * time.Millisecond}
+	svc, _ := setup(t, map[string]*countingProvider{"sample": p})
+	done := make(chan struct{})
+	go func() { defer close(done); _, _ = svc.Overview(context.Background(), true) }()
+	for p.calls.Load() < 1 {
+		time.Sleep(time.Millisecond)
+	}
+	if _, err := svc.Overview(context.Background(), false); err != nil {
+		t.Fatal(err)
+	}
+	<-done
+	if n := p.calls.Load(); n != 1 {
+		t.Errorf("provider called %d times, want 1", n)
+	}
+}
+
 func TestRefreshDetectsChanges(t *testing.T) {
 	p := &countingProvider{name: "sample", room: "R1"}
 	svc, _ := setup(t, map[string]*countingProvider{"sample": p})
@@ -196,6 +520,45 @@ func TestRefreshErrorIsReported(t *testing.T) {
 	st := svc.Status()
 	if st.LastError == nil || st.LastError.Kind != provider.KindLogin {
 		t.Errorf("status = %+v", st)
+	}
+}
+
+func TestRequestDoesNotJoinACallOfTheOldProvider(t *testing.T) {
+	sample := &countingProvider{name: "sample", gate: make(chan struct{})}
+	cli := &countingProvider{name: "cli", gate: make(chan struct{})}
+	svc, store := setup(t, map[string]*countingProvider{"sample": sample, "cli": cli})
+	overview := func(to chan *domain.Snapshot) {
+		snap, _ := svc.Overview(context.Background(), false)
+		to <- snap
+	}
+	old, first, second := make(chan *domain.Snapshot, 1), make(chan *domain.Snapshot, 1), make(chan *domain.Snapshot, 1)
+	go overview(old)
+	for sample.calls.Load() < 1 {
+		time.Sleep(time.Millisecond)
+	}
+	if err := store.Patch(settings.Document{"backend": map[string]any{"provider": "cli"}}); err != nil {
+		t.Fatal(err)
+	}
+	go overview(first)
+	for deadline := time.Now().Add(5 * time.Second); cli.calls.Load() < 1; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			close(sample.gate)
+			t.Fatal("the request waits for the old provider, want a call of the new one")
+		}
+	}
+	// the end of the old call must not hide the new one from later requests
+	close(sample.gate)
+	time.Sleep(20 * time.Millisecond) // the old request cannot be seen waiting for the new source
+	go overview(second)
+	time.Sleep(20 * time.Millisecond) // nor this one; too short only makes the test pass
+	close(cli.gate)
+	for _, c := range []chan *domain.Snapshot{old, first, second} {
+		if snap := <-c; snap.Meta.Provider != "cli" {
+			t.Errorf("got data of %s, want cli", snap.Meta.Provider)
+		}
+	}
+	if n := cli.calls.Load(); n != 1 {
+		t.Errorf("cli called %d times, want 1", n)
 	}
 }
 
