@@ -7,6 +7,17 @@ import subjects from "./index";
 import { subjectEditor, toHex } from "./editor";
 
 describe("subject editor", () => {
+  it("shows the stored emoji and hide, and nothing after a reset", async () => {
+    const snap = snapshot({ lessons: [lesson("2026-10-05", "08:00", "08:50", "D.LK")] });
+    const ctx = await testContext(snap, [subjects], { subjects: { custom: { "D.LK": { name: "German", emoji: "x", hidden: true } } } });
+    await ctx.data.loadOverview();
+    const el = subjectEditor(ctx, new Scope());
+    const shown = () => [...el.querySelectorAll<HTMLInputElement>("input.input, .switch")].map((i) => (i.type === "checkbox" ? i.checked : i.value));
+    expect(shown()).toEqual(["German", "x", true]);
+    el.querySelector<HTMLButtonElement>(".icon-btn")!.click();
+    expect(shown()).toEqual(["", "", false]);
+  });
+
   it("lists subjects from the data and stores overrides", async () => {
     const ctx = await testContext(snapshot(), [subjects]);
     await ctx.data.loadOverview();

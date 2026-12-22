@@ -114,7 +114,7 @@ export function countChanges(a: SettingsDocument, b: SettingsDocument, defaultOf
   const leaves = (v: unknown, path: string, out: Map<string, unknown>): Map<string, unknown> => {
     if (!isObj(v)) return out.set(path, v);
     for (const [k, x] of Object.entries(v)) {
-      const key = k.replaceAll(".", "\\."); // the subject "D.LK" is not "LK" in "D"
+      const key = k.replace(/[\\.]/g, "\\$&"); // the subject "D.LK" is not "LK" in "D"
       leaves(x, path ? `${path}.${key}` : key, out);
     }
     return out;

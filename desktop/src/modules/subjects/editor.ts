@@ -13,7 +13,7 @@ export function subjectEditor(ctx: AppContext, scope: Scope): HTMLElement {
   const update = <K extends keyof SubjectOverride>(code: string, field: K, value: SubjectOverride[K]) => {
     // Set field by field: the backend merges, so a field left out would stay.
     ctx.settings.set([...path(code), field], value || null);
-    if (!Object.keys(ctx.display.override(code)).length) reset(code);
+    if (!Object.values(ctx.display.override(code)).some(Boolean)) reset(code);
   };
 
   let structure = "";
