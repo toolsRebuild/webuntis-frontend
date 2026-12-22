@@ -17,7 +17,8 @@ afterEach(() => {
 });
 
 describe("saveOnClose", () => {
-  it("sends a change made right before the page is closed", async () => {
+  it.each(["web edition", "desktop app"])("sends a change made right before the page goes away: %s", async (edition) => {
+    if (edition === "desktop app") Object.assign(window, { __TAURI_INTERNALS__: {} }); // a reload
     const patch = vi.fn(async (_: unknown) => ({}));
     const s = store(patch);
     await saveOnClose(s);
@@ -27,18 +28,6 @@ describe("saveOnClose", () => {
     window.dispatchEvent(new Event("pagehide"));
     // at once, although the first one has no answer yet: nothing runs later
     expect(patch.mock.calls).toEqual([[{ a: 1 }], [{ b: 2 }]]);
-    await s.flush();
-  });
-
-  it("sends the last change when the page of the desktop app is reloaded", async () => {
-    Object.assign(window, { __TAURI_INTERNALS__: {} });
-    const patch = vi.fn(async (_: unknown) => ({}));
-    const s = store(patch);
-    await saveOnClose(s);
-    s.set("a", 1);
-    window.dispatchEvent(new Event("beforeunload")); // both events come with a reload
-    window.dispatchEvent(new Event("pagehide"));
-    expect(patch).toHaveBeenCalledWith({ a: 1 });
     await s.flush();
   });
 

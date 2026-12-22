@@ -92,12 +92,42 @@ func TestProcess(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer spare.Close()
-	time.Sleep(50 * time.Millisecond) // until it is accepted
+	// An answer on a later connection proves that this one is accepted.
+	later := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
+	health, err := later.Get(fmt.Sprintf("http://127.0.0.1:%d/api/health", hello.Port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	health.Body.Close()
+
+	// A request that is still running, which stopping must not cut off.
+	save, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", hello.Port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer save.Close()
+	fmt.Fprintf(save, "PATCH /api/settings HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer %s\r\nContent-Type: application/json\r\nExpect: 100-continue\r\nContent-Length: 7\r\n\r\n", hello.Token)
+	answer := bufio.NewReader(save)
+	if line, err := answer.ReadString('\n'); err != nil || !strings.HasPrefix(line, "HTTP/1.1 100") {
+		t.Fatalf("got %q, %v, want to be asked for the body", line, err)
+	}
 
 	// Closing stdin (the shell going away) must stop the process. It must not
 	// wait for the event stream or an unused connection, as browsers open them.
 	// The shell would wait for it in turn.
 	stdin.Close()
+	for { // until it is stopping
+		c, err := net.DialTimeout("tcp", spare.RemoteAddr().String(), 200*time.Millisecond) // Windows would try for 2 seconds
+		if err != nil {
+			break
+		}
+		c.Close()
+	}
+	fmt.Fprint(save, `{"a":1}`)
+	_, _ = answer.ReadString('\n') // the end of the 100
+	if line, err := answer.ReadString('\n'); err != nil || !strings.HasPrefix(line, "HTTP/1.1 200") {
+		t.Errorf("a save during the stop: got %q, %v, want 200", line, err)
+	}
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
 	select {
