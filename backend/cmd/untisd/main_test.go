@@ -116,7 +116,11 @@ func TestProcess(t *testing.T) {
 	// wait for the event stream or an unused connection, as browsers open them.
 	// The shell would wait for it in turn.
 	stdin.Close()
-	for { // until it is stopping
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) { // until it is stopping
+		if time.Now().After(deadline) {
+			cmd.Process.Kill()
+			t.Fatal("untisd still accepts connections after stdin closed")
+		}
 		c, err := net.DialTimeout("tcp", spare.RemoteAddr().String(), 200*time.Millisecond) // Windows would try for 2 seconds
 		if err != nil {
 			break
