@@ -301,6 +301,8 @@ pub fn run() {
             // The page closes the window once everything is saved. It cannot if
             // it hangs, crashed or did not start again after a reload.
             if let WindowEvent::CloseRequested { .. } = event {
+                // Whoever starts the app from now on wants a new window.
+                tauri_plugin_single_instance::destroy(window.app_handle());
                 let window = window.clone();
                 std::thread::spawn(move || {
                     std::thread::sleep(CLOSE_TIMEOUT);
@@ -314,7 +316,7 @@ pub fn run() {
 
     app.run(|handle, event| {
         if let RunEvent::Exit = event {
-            // Whoever starts the app while this one waits below wants a new one.
+            // For a restart, which closes no window.
             tauri_plugin_single_instance::destroy(handle);
             let state = handle.state::<Backend>();
             let sidecar = {

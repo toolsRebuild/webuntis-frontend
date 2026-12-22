@@ -1,5 +1,7 @@
 /** The last events that a tab of this browser has taken, newest last. */
 const CLAIMED = "untis.claimedEvents";
+/** As many as the backend sends again (events.ReplayLimit). */
+const MAX_CLAIMED = 50;
 
 /**
  * Whether this tab is the first of the browser to ask for the event. Each tab
@@ -14,7 +16,7 @@ export async function claimEvent(id: string | undefined): Promise<boolean> {
     try {
       const claimed = (localStorage.getItem(CLAIMED) ?? "").split(",");
       if (claimed.includes(id)) return false;
-      localStorage.setItem(CLAIMED, [...claimed, id].slice(-20).join(","));
+      localStorage.setItem(CLAIMED, [...claimed, id].slice(-MAX_CLAIMED).join(","));
     } catch {
       /* storage is blocked */
     }

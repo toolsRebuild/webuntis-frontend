@@ -47,7 +47,7 @@ So close the installed app before `make app`. `make backend-dev` can run
 beside it with settings of its own:
 
 ```bash
-make backend-dev ARGS="-settings /tmp/untis-dev.json"
+make backend-dev ARGS="-settings $HOME/untis-dev/settings.json"
 ```
 
 ## Make targets

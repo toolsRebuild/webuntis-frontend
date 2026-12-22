@@ -138,8 +138,10 @@ describe("announce", () => {
     for (let tab = 0; tab < 2; tab++) {
       const ctx = await testContext(snapshot(), [notifications], { notifications: { desktop: true } });
       const off = setupModules(ctx);
-      ctx.bus.emit("changes", { list: [changes[0]], id: "9" });
+      ctx.bus.emit("changes", { list: [changes[0]], at: "2026-10-05T07:50:00Z", id: "9" });
       await new Promise((resolve) => setTimeout(resolve, 20));
+      // the same entry in each tab, so that the history keeps it once
+      expect(ctx.settings.get("state.notifications.history")).toMatchObject([{ at: "2026-10-05T07:50:00Z" }]);
       off();
     }
     expect(n.sent).toHaveLength(1);

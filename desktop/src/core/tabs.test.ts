@@ -18,8 +18,9 @@ describe("claimEvent", () => {
 
   it("does not remember events forever", async () => {
     for (let i = 0; i < 100; i++) await claimEvent(`${i}`);
-    expect(localStorage.getItem("untis.claimedEvents")!.split(",")).toHaveLength(20);
-    expect(await claimEvent("99")).toBe(false);
+    expect(localStorage.getItem("untis.claimedEvents")!.split(",")).toHaveLength(50);
+    // the backend sends the last 50 again
+    for (let i = 50; i < 100; i++) expect(await claimEvent(`${i}`)).toBe(false);
   });
 
   it("asks only while no other tab does", async () => {

@@ -136,7 +136,7 @@ func run() error {
 	var held *instance.HeldError
 	if errors.As(err, &held) {
 		if *web && held.Page != "" {
-			return showRunning(held.Page, !*noBrowser)
+			return showRunning(held.Info, !*noBrowser)
 		}
 		if held.Page != "" { // closing its tab does not end it
 			return fmt.Errorf("the web edition is using %s, stop its untisd first", path)
@@ -243,7 +243,7 @@ func run() error {
 		link := pageLink(webBase(ln.Addr()), *token)
 		fmt.Fprintln(os.Stderr, "untisd: web interface at", link)
 		fmt.Fprintln(os.Stderr, "untisd: keep this address to yourself, it gives access to your data")
-		if err := lock.Tell(instance.Info{Page: link}); err != nil {
+		if err := lock.Tell(instance.Info{Page: link, Version: version}); err != nil {
 			log.Warn("another start will not find this one", "err", err)
 		}
 		if !*noBrowser {
@@ -308,17 +308,25 @@ const instanceWait = 9 * time.Second
 
 // showRunning opens the page of the web edition that is running already. That
 // is what somebody wants who closed the tab and starts it again.
-func showRunning(page string, browser bool) error {
-	fmt.Fprintln(os.Stderr, "untisd: already running, web interface at", page)
+func showRunning(running instance.Info, browser bool) error {
+	fmt.Fprintf(os.Stderr, "untisd: version %s is already running, web interface at %s\n", running.Version, running.Page)
+	if running.Version != version {
+		fmt.Fprintf(os.Stderr, "untisd: stop it first to use version %s\n", version)
+	}
 	if !browser {
 		return nil
 	}
-	closeLink, err := openLink(page)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop() // closeLink has to run, it removes the file with the link
+	closeLink, err := openLink(running.Page)
 	defer closeLink()
 	if err != nil {
 		return fmt.Errorf("could not open the browser: %w", err)
 	}
-	time.Sleep(10 * time.Second) // until the browser has read the link
+	select { // until the browser has read the link
+	case <-ctx.Done():
+	case <-time.After(10 * time.Second):
+	}
 	return nil
 }
 

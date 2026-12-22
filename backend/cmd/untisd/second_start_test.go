@@ -2,7 +2,9 @@ package main
 
 import (
 	"bufio"
+	"fmt"
 	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -50,11 +52,11 @@ func TestSecondStart(t *testing.T) {
 	}
 
 	link, stop := start("-web", "-no-browser")
-	if out, err := second("-web"); err != nil || out != "untisd: already running, web interface at "+link+"\n" {
+	if out, err := second("-web"); err != nil || out != "untisd: version dev is already running, web interface at "+link+"\n" {
 		t.Errorf("web edition twice: got %v %q, want the link %s", err, out, link)
 	}
 	begin := time.Now()
-	if out, err := second(); err == nil || !strings.Contains(out, "untisd: the web edition is using "+conf) || time.Since(begin) > instanceWait {
+	if out, err := second(); err == nil || !strings.Contains(out, "untisd: the web edition is using "+conf) || time.Since(begin) > instanceWait/2 {
 		t.Errorf("desktop app beside the web edition: got %v %q, want an error", err, out)
 	}
 	stop()
@@ -63,8 +65,33 @@ func TestSecondStart(t *testing.T) {
 	if out, err := second("-web"); err == nil || !strings.Contains(out, "untisd: another untis app is using "+conf) {
 		t.Errorf("web edition beside the desktop app: got %v %q, want an error", err, out)
 	}
+	stop()
+
+	// One that is ending has no page any more, so the next one waits for it.
+	link, stop = start("-web", "-no-browser")
+	addr, token, _ := strings.Cut(strings.TrimPrefix(link, "http://"), "/#token=")
+	save, err := net.Dial("tcp", addr) // a request that keeps it from ending
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer save.Close()
+	fmt.Fprintf(save, "PATCH /api/settings HTTP/1.1\r\nHost: %s\r\nAuthorization: Bearer %s\r\nContent-Type: application/json\r\nExpect: 100-continue\r\nContent-Length: 7\r\n\r\n", addr, token)
+	if line, err := bufio.NewReader(save).ReadString('\n'); err != nil || !strings.HasPrefix(line, "HTTP/1.1 100") {
+		t.Fatalf("got %q, %v, want to be asked for the body", line, err)
+	}
 	go stop()
-	_, stop = start("-web", "-no-browser") // waits for the one that is ending
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) { // until it is ending
+		c, err := net.DialTimeout("tcp", addr, 200*time.Millisecond)
+		if err != nil {
+			break
+		}
+		c.Close()
+		if time.Now().After(deadline) {
+			t.Fatal("untisd still accepts connections after stdin closed")
+		}
+	}
+	time.AfterFunc(300*time.Millisecond, func() { fmt.Fprint(save, `{"a":1}`) })
+	_, stop = start("-web", "-no-browser")
 	stop()
 }
 
