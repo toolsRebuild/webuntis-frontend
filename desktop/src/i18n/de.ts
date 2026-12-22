@@ -444,7 +444,7 @@ export const de: Dictionary = {
   "Teachers": "Lehrkräfte",
   "Rooms": "Räume",
   "Filters": "Filter",
-  "Applied everywhere: timetable, dashboard, exams and homework.": "Gilt überall: Stundenplan, Übersicht, Prüfungen und Hausaufgaben.",
+  "Applied everywhere: timetable, dashboard, exams, homework and notifications.": "Gilt überall: Stundenplan, Übersicht, Prüfungen, Hausaufgaben und Benachrichtigungen.",
   "Subject filter": "Fächerfilter",
   "Only shows just the listed subjects; Except hides them (like untis --only / --except).":
     "Nur zeigt ausschließlich die gelisteten Fächer; Außer blendet sie aus (wie untis --only / --except).",

@@ -84,6 +84,7 @@ describe("announce", () => {
     expect([ctx.toasts.items.get(), n.sent, ctx.settings.get("state.notifications.history", [])]).toEqual([[], [], []]);
     await announce(ctx, [rel, math]);
     expect(n.sent.map(([title]) => title)).toEqual(["MATH is cancelled"]);
+    expect(ctx.settings.get<{ change: Change }[]>("state.notifications.history")[0].change).toEqual({ kind: "cancelled", date: tomorrow, subject: "MATH" });
   });
 
   it("filters by kind and date, toasts, notifies and keeps a history", async () => {

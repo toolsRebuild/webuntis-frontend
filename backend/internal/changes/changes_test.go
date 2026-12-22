@@ -81,6 +81,20 @@ func TestChangesCarryTheirSubjects(t *testing.T) {
 	}
 }
 
+// With an info text a cancellation is a new lesson that is cancelled.
+func TestChangesCarryTheStateOfTheLesson(t *testing.T) {
+	l := lesson("2026-10-05", "08:00", "MATH", "AMB", "R101")
+	gone := l
+	gone.Cancelled, gone.Removed, gone.Info = true, true, "Training course"
+	got := kinds(Diff(snap("2026-10-05", "2026-10-09", l), snap("2026-10-05", "2026-10-09", gone)))
+	if c := got[LessonAdded]; !c.Cancelled || !c.Removed {
+		t.Errorf("added: got %+v, want it cancelled and removed", c)
+	}
+	if c := got[LessonDropped]; c.Cancelled || c.Removed {
+		t.Errorf("dropped: got %+v, want the state it had", c)
+	}
+}
+
 func TestOnlyOverlappingDaysCompare(t *testing.T) {
 	old := snap("2026-10-05", "2026-10-06", lesson("2026-10-05", "08:00", "MATH", "AMB", "R101"))
 	cur := snap("2026-10-06", "2026-10-07", lesson("2026-10-07", "08:00", "ENG", "BRO", "R101"))

@@ -1,4 +1,4 @@
-import type { Change, ChangeKind, Element, Exam, Homework, Lesson } from "./api/types";
+import type { Change, Element, Exam, Homework, Lesson } from "./api/types";
 import type { SettingsStore } from "./settings";
 
 /**
@@ -114,13 +114,20 @@ export class Display {
     return items.filter((h) => this.keep(h.subjects));
   }
 
-  /** Changes in what the user wants to see. Messages have no subject to filter by. */
+  /**
+   * Changes in what the user wants to see, or wanted until now: a lesson whose
+   * subject is replaced by a hidden one would vanish without a word. Messages
+   * have no subject to filter by.
+   */
   visibleChanges(changes: Change[]): Change[] {
-    const hidden: Partial<Record<ChangeKind, string>> = { cancelled: "filters.hideCancelled", removed: "filters.hideRemoved" };
+    const hideCancelled = this.settings.get<boolean>("filters.hideCancelled", false);
+    const hideRemoved = this.settings.get<boolean>("filters.hideRemoved", false);
     return changes.filter((c) => {
-      const setting = hidden[c.kind];
-      if (setting && this.settings.get<boolean>(setting, false)) return false;
-      return c.kind === "message-new" || this.keep(c.subjects ?? []);
+      if (c.kind === "message-new") return true;
+      if ((hideCancelled && c.cancelled) || (hideRemoved && c.removed)) return false;
+      const subjects = c.subjects ?? [];
+      const planned = subjects.flatMap((s) => (s.replaces ? [{ short: s.replaces, long: s.replacesLong }] : s.status === "REMOVED" ? [{ short: s.short, long: s.long }] : []));
+      return this.keep(subjects) || (planned.length > 0 && this.keep(planned));
     });
   }
 

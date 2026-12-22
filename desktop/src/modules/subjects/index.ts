@@ -45,7 +45,7 @@ export default defineModule({
       title: "Filters",
       icon: "eye-off",
       order: 27,
-      description: "Applied everywhere: timetable, dashboard, exams and homework.",
+      description: "Applied everywhere: timetable, dashboard, exams, homework and notifications.",
       fields: [
         {
           key: "filters.mode", type: "segmented", label: "Subject filter", default: "none",

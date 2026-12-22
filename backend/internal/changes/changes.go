@@ -32,9 +32,12 @@ type Change struct {
 	Subject string `json:"subject,omitempty"`
 	Detail  string `json:"detail,omitempty"`
 	Ref     string `json:"ref,omitempty"` // ID of the lesson, exam, homework or message
-	// Subjects are those of the lesson, exam or homework as they are there,
-	// for the frontend's filters; Subject is only their text.
-	Subjects []domain.Element `json:"subjects,omitempty"`
+	// What the frontend's filters look at: the subjects and the state of the
+	// lesson, exam or homework. Subject has only the codes, or the info text of
+	// an event.
+	Subjects  []domain.Element `json:"subjects,omitempty"`
+	Cancelled bool             `json:"cancelled,omitempty"`
+	Removed   bool             `json:"removed,omitempty"`
 }
 
 // Diff lists the changes from old to cur. Lessons, exams and homework are
@@ -85,7 +88,7 @@ func diffLessons(inBoth func(string) bool, old, cur *domain.Snapshot) []Change {
 		}
 		k := lessonKey(l)
 		seen[k] = true
-		c := Change{Date: l.Date, Start: l.Start, Subject: subject(l), Subjects: l.Subjects, Ref: l.ID}
+		c := Change{Date: l.Date, Start: l.Start, Subject: subject(l), Subjects: l.Subjects, Cancelled: l.Cancelled, Removed: l.Removed, Ref: l.ID}
 		prev, ok := before[k]
 		if !ok {
 			c.Kind = LessonAdded
@@ -108,7 +111,7 @@ func diffLessons(inBoth func(string) bool, old, cur *domain.Snapshot) []Change {
 	}
 	for k, l := range before {
 		if !seen[k] {
-			out = append(out, Change{Kind: LessonDropped, Date: l.Date, Start: l.Start, Subject: subject(l), Subjects: l.Subjects, Ref: l.ID})
+			out = append(out, Change{Kind: LessonDropped, Date: l.Date, Start: l.Start, Subject: subject(l), Subjects: l.Subjects, Cancelled: l.Cancelled, Removed: l.Removed, Ref: l.ID})
 		}
 	}
 	return out

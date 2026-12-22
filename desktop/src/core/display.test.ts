@@ -67,15 +67,30 @@ describe("visibleChanges", () => {
   });
 
   it("leave out states that are hidden everywhere", async () => {
-    expect(await kinds({ filters: { hideCancelled: true } })).toEqual(["exam-added", "room-change", "message-new"]);
-    const d = await display({ filters: { hideRemoved: true } });
-    expect(d.visibleChanges([change("removed", "MATH"), change("cancelled", "MATH")]).map((c) => c.kind)).toEqual(["cancelled"]);
+    const changes: Change[] = [
+      { ...change("cancelled", "MATH"), cancelled: true },
+      { ...change("lesson-added", "MATH"), cancelled: true }, // a cancellation with an info text
+      { ...change("substitution", "MATH"), removed: true },
+      change("room-change", "MATH"),
+    ];
+    const left = async (filters: Record<string, unknown>) => (await display({ filters })).visibleChanges(changes).map((c) => c.kind);
+    expect(await left({ hideCancelled: true })).toEqual(["substitution", "room-change"]);
+    expect(await left({ hideRemoved: true })).toEqual(["cancelled", "lesson-added", "room-change"]);
   });
 
   it("judge a replaced subject like the lesson itself", async () => {
     const d = await display({ subjects: { custom: { REL: { hidden: true } } } });
     const c: Change = { kind: "substitution", subjects: [{ short: "REL", status: "REMOVED" }, { short: "MATH" }] };
     expect(d.visibleChanges([c])).toEqual([c]);
+  });
+
+  it("tell when a subject the user attends is replaced by a hidden one", async () => {
+    const d = await display({ filters: { mode: "only", subjects: ["MATH"] } });
+    const replaced: Change[] = [
+      { kind: "lesson-added", subjects: [{ short: "GEO", replaces: "MATH" }] },
+      { kind: "lesson-added", subjects: [{ short: "MATH", status: "REMOVED" }, { short: "GEO" }] },
+    ];
+    expect(d.visibleChanges([...replaced, { kind: "lesson-added", subjects: [{ short: "GEO", replaces: "ENG" }] }])).toEqual(replaced);
   });
 });
 
