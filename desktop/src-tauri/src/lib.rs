@@ -8,7 +8,7 @@
 use serde::{Deserialize, Serialize};
 use std::sync::{mpsc, Mutex};
 use std::time::Duration;
-use tauri::{Manager, RunEvent, State};
+use tauri::{Manager, RunEvent, State, WindowEvent};
 use tauri_plugin_shell::process::{CommandChild, CommandEvent};
 use tauri_plugin_shell::ShellExt;
 use tokio::sync::watch;
@@ -57,8 +57,7 @@ struct Sidecar {
 }
 
 impl Sidecar {
-    /// Ends the backend by closing its stdin. Killing it could cut off a save
-    /// and would leave a running `untis` and its browser behind.
+    /// Ends the backend by closing its stdin. Killing it could cut off a save.
     fn stop(self) {
         drop(self.child);
         // It ends without us as well. Waiting only keeps a restart of the app
@@ -66,6 +65,10 @@ impl Sidecar {
         let _ = self.ended.recv_timeout(Duration::from_secs(4));
     }
 }
+
+/// How long the page may take to save the last changes when the window is
+/// closed. It gives up by itself after one second.
+const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Shared state: the handshake (once known) and the running backend.
 struct Backend {
@@ -157,6 +160,17 @@ pub fn run() {
             };
             app.manage(backend);
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            // The page closes the window once everything is saved. It cannot if
+            // it hangs, crashed or did not start again after a reload.
+            if let WindowEvent::CloseRequested { .. } = event {
+                let window = window.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(CLOSE_TIMEOUT);
+                    let _ = window.destroy(); // an error if it is closed already
+                });
+            }
         })
         .invoke_handler(tauri::generate_handler![backend_info, restart_app])
         .build(tauri::generate_context!())
