@@ -140,9 +140,20 @@ fn spawn_backend(app: &tauri::AppHandle) -> Result<(Sidecar, watch::Receiver<Opt
     Ok((Sidecar { child, ended }, rx))
 }
 
+/// Brings the window to the front, for a user who starts the app again.
+fn show_window(app: &tauri::AppHandle) {
+    for window in app.webview_windows().values() {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
+        // First, so that a second start ends before it starts anything else.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_window(app)))
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_notification::init())
         .setup(|app| {
