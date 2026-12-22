@@ -353,3 +353,12 @@ func TestSetupOffWithoutConfig(t *testing.T) {
 		t.Errorf("%d", res.StatusCode)
 	}
 }
+
+func TestNoSniff(t *testing.T) {
+	srv, _ := server(t)
+	for _, path := range []string{"/api/health", "/api/events"} {
+		if got := do(t, srv, "GET", path, "", nil).Header.Get("X-Content-Type-Options"); got != "nosniff" {
+			t.Errorf("%s: got X-Content-Type-Options %q, want nosniff", path, got)
+		}
+	}
+}
