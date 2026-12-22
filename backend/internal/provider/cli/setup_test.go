@@ -53,7 +53,7 @@ func TestSetupTellsACancelledCallFromASlowOne(t *testing.T) {
 	slow, cancel := context.WithTimeout(context.Background(), 0)
 	defer cancel()
 	for want, ctx := range map[string]context.Context{"was cancelled": cancelled, "did not answer in time": slow} {
-		_, err := NewSetup(Config{}, &fakeInput{err: ctx.Err()}).Schools(ctx, "Muster Schule")
+		_, err := NewSetup(Config{Binary: "untis"}, &fakeInput{err: ctx.Err()}).Schools(ctx, "Muster Schule")
 		if provider.KindOf(err) != provider.KindCancelled || !strings.Contains(err.Error(), want) {
 			t.Errorf("got %v, want %q", err, want)
 		}

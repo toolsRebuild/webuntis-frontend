@@ -32,7 +32,12 @@ import (
 // downloads the archive for its own target, replaces itself and restarts
 // into the new version on the same address with the same token, so an
 // open browser tab keeps working.
-func TestWebEditionUpdatesItself(t *testing.T) {
+func TestWebEditionUpdatesItself(t *testing.T) { testUpdate(t, false) }
+
+// A signal that arrives during the restart must not get lost.
+func TestStopDuringTheRestart(t *testing.T) { testUpdate(t, true) }
+
+func testUpdate(t *testing.T, stopped bool) {
 	if testing.Short() {
 		t.Skip("builds two binaries")
 	}
@@ -202,6 +207,20 @@ func TestWebEditionUpdatesItself(t *testing.T) {
 
 	if code := call("POST", "/api/update/restart", nil); code != http.StatusAccepted {
 		t.Fatalf("restart: %d", code)
+	}
+	if stopped {
+		time.Sleep(400 * time.Millisecond) // it is waiting for the lookup now
+		if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+			t.Fatal(err)
+		}
+		ended := make(chan struct{})
+		go func() { _ = cmd.Wait(); close(ended) }()
+		select {
+		case <-ended:
+		case <-time.After(6 * time.Second):
+			t.Error("untisd did not stop")
+		}
+		return
 	}
 	// The new version comes up on the same address: it prints its
 	// handshake again, and the old token still works.

@@ -148,9 +148,12 @@ func run() error {
 	if !signal.Ignored(syscall.SIGHUP) { // nohup ignores it
 		signals = append(signals, syscall.SIGHUP) // the terminal was closed
 	}
-	ctx, unnotify := signal.NotifyContext(context.Background(), signals...)
+	// Without this a write to a closed stderr would end untisd, maybe before
+	// the CLI. Nobody reads the channel, and the write returns an error.
+	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
+	signalled, unnotify := signal.NotifyContext(context.Background(), signals...)
 	defer unnotify() // not earlier: a second signal would end untisd before the CLI
-	ctx, stop := context.WithCancel(ctx)
+	ctx, stop := context.WithCancel(signalled)
 	defer stop()
 	if *watchStdin {
 		ctx = exitWithStdin(ctx)
@@ -235,13 +238,14 @@ func run() error {
 			return err
 		}
 	}
-	stop()                                                                    // ends the refresh loop, the event streams and the requests
-	calls, cancel := context.WithTimeout(context.Background(), 4*time.Second) // see killDelay
+	stop() // ends the refresh loop, the event streams and the requests
+	// A CLI call needs up to 3 seconds to end, see killDelay.
+	calls, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()
 	if err := svc.Shutdown(calls); err != nil {
 		log.Warn("a call of untis is still running", "err", err)
 	}
-	grace := 3 * time.Second
+	grace := 4 * time.Second
 	if restarting {
 		// The open tab waits for the new version. A CLI call of a request needs
 		// up to a second to end, and nobody would end it after the restart.
@@ -250,7 +254,7 @@ func run() error {
 	requests, cancel := context.WithTimeout(context.Background(), grace)
 	defer cancel()
 	err = srv.Shutdown(requests)
-	if !restarting {
+	if !restarting || signalled.Err() != nil { // or stopped during the restart
 		return err
 	}
 	// Close what is left and start the new version on the same address.

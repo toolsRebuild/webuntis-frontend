@@ -31,7 +31,8 @@ type InputRunner interface {
 }
 
 // killDelay is how long a program that has ended or was killed may keep a call
-// waiting because something it started still holds its output open.
+// waiting because something it started still holds its output open. On Unix
+// half of it comes on top: the time between SIGTERM and SIGKILL.
 const killDelay = 2 * time.Second
 
 // ExecRunner runs programs with os/exec.

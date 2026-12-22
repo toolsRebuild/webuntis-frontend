@@ -20,6 +20,9 @@ export interface Connection {
   version?: string;
 }
 
+/** Browsers refuse a larger body for a request that outlives its page. */
+const maxKeepalive = 64 * 1024;
+
 /** An error answered by the backend (or a failed request). */
 export class ApiError extends Error implements ErrorInfo {
   constructor(
@@ -58,16 +61,20 @@ export async function discoverConnection(): Promise<Connection> {
 export class ApiClient {
   constructor(private readonly conn: Connection) {}
 
-  private async request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  /** With survive, the browser finishes the request even if the page is
+   * closed right after it. */
+  private async request<T>(method: string, path: string, body?: unknown, survive = false): Promise<T> {
+    const json = body !== undefined ? JSON.stringify(body) : undefined;
     let res: Response;
     try {
       res = await fetch(this.conn.baseUrl + path, {
         method,
         headers: {
           Authorization: `Bearer ${this.conn.token}`,
-          ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+          ...(json !== undefined ? { "Content-Type": "application/json" } : {}),
         },
-        body: body !== undefined ? JSON.stringify(body) : undefined,
+        body: json,
+        keepalive: survive && this.conn.baseUrl === location.origin && new Blob([json ?? ""]).size <= maxKeepalive,
       });
     } catch (err) {
       throw new ApiError("network", `backend not reachable: ${(err as Error).message}`);
@@ -110,7 +117,7 @@ export class ApiClient {
   }
 
   patchSettings(patch: SettingsDocument): Promise<SettingsDocument> {
-    return this.request("PATCH", "/api/settings", patch);
+    return this.request("PATCH", "/api/settings", patch, true);
   }
 
   resetSettings(): Promise<SettingsDocument> {

@@ -2,7 +2,7 @@ import type { AppContext } from "@/core/app";
 import { allCommands, bindingKey, type CommandDef } from "@/core/commands";
 import { h, replace } from "@/core/dom";
 import { icon } from "@/core/icons";
-import { Keymap, normalizeBinding, strokeOf } from "@/core/keys";
+import { Keymap, normalizeBinding, strokeOf, type MatchResult } from "@/core/keys";
 import { defineModule } from "@/core/module";
 import type { Scope } from "@/core/reactive";
 import { keyCaps, keybindingControl } from "@/modules/settings/controls";
@@ -23,6 +23,13 @@ export function bindings(ctx: AppContext): Map<string, CommandDef> {
     if (b && !map.has(b)) map.set(b, c);
   }
   return map;
+}
+
+/** A modal dialog covers the page, so shortcuts would act on something the
+ * user does not see. Only the palette's own shortcut closes it again, if it
+ * is a single stroke with Ctrl or Cmd: its text field takes the others. */
+function behindDialog(ctx: AppContext, stroke: string): boolean {
+  return !!document.querySelector("dialog[open]") && !(paletteOpen() && bindings(ctx).get(stroke)?.id === "palette.open");
 }
 
 /** Bindings used by more than one command. */
@@ -112,18 +119,28 @@ export default defineModule({
       km = new Keymap(bindings(ctx), ctx.settings.get<number>("keys.sequenceTimeout"));
     });
 
+    /** Whether a stroke is, or may become, a shortcut that works right now. */
+    const wants = (res: MatchResult<CommandDef>) => res.kind === "pending" || (res.kind === "match" && (res.target.when?.(ctx) ?? true));
     const onKey = (ev: KeyboardEvent) => {
-      if (!ctx.settings.get<boolean>("keys.enabled") || ev.defaultPrevented) return;
+      if (!ctx.settings.get<boolean>("keys.enabled")) return;
       const stroke = strokeOf(ev);
-      // In text fields only shortcuts with a modifier count.
-      if (typingIn(ev.target) && !stroke.startsWith("mod+")) return;
-      if (paletteOpen() && stroke !== "mod+k") return;
-      const res = km.feed(stroke);
-      if (res.kind === "pending") ev.preventDefault();
-      if (res.kind === "match" && (res.target.when?.(ctx) ?? true)) {
-        ev.preventDefault();
-        void res.target.run(ctx);
+      if (!stroke) return; // only Ctrl, Shift, …
+      if (ev.defaultPrevented) return km.reset();
+      const modified = stroke.startsWith("mod+");
+      if (behindDialog(ctx, stroke)) {
+        // Plain keys belong to the dialog. The others would run the browser's
+        // own shortcut if nothing held them back, such as Ctrl+K for the
+        // address bar or F5.
+        if (!modified && !/\bf\d+$/.test(stroke)) return km.reset();
+        if (wants(km.feed(stroke))) ev.preventDefault();
+        return;
       }
+      // In text fields only shortcuts with a modifier count.
+      if (typingIn(ev.target) && !modified) return;
+      const res = km.feed(stroke);
+      if (!wants(res)) return;
+      ev.preventDefault();
+      if (res.kind === "match") void res.target.run(ctx);
     };
     window.addEventListener("keydown", onKey);
     return () => {
