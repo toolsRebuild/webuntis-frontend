@@ -29,9 +29,16 @@ type Change struct {
 	Kind    string `json:"kind"`
 	Date    string `json:"date,omitempty"`
 	Start   string `json:"start,omitempty"`
+	End     string `json:"end,omitempty"` // of a lesson
 	Subject string `json:"subject,omitempty"`
 	Detail  string `json:"detail,omitempty"`
 	Ref     string `json:"ref,omitempty"` // ID of the lesson, exam, homework or message
+	// What the frontend's filters look at: the subjects and the state of the
+	// lesson, exam or homework. Subject has only the codes, or the info text of
+	// an event.
+	Subjects  []domain.Element `json:"subjects,omitempty"`
+	Cancelled bool             `json:"cancelled,omitempty"`
+	Removed   bool             `json:"removed,omitempty"`
 }
 
 // Baseline is what the next snapshot is compared with: for every section the
@@ -126,7 +133,7 @@ func diffLessons(inBoth func(string) bool, old, cur *domain.Snapshot) []Change {
 		match := pairLessons(before[k], after[k])
 		used := make([]bool, len(before[k]))
 		for i, l := range after[k] {
-			c := Change{Date: l.Date, Start: l.Start, Subject: subject(l), Ref: l.ID}
+			c := lessonChange(l)
 			if match[i] < 0 {
 				c.Kind = LessonAdded
 				if l.Cancelled && len(before[k]) > 0 {
@@ -153,11 +160,18 @@ func diffLessons(inBoth func(string) bool, old, cur *domain.Snapshot) []Change {
 		}
 		for j, l := range before[k] {
 			if !used[j] {
-				out = append(out, Change{Kind: LessonDropped, Date: l.Date, Start: l.Start, Subject: subject(l), Ref: l.ID})
+				c := lessonChange(l)
+				c.Kind = LessonDropped
+				out = append(out, c)
 			}
 		}
 	}
 	return out
+}
+
+// lessonChange is a change of l, still without its kind.
+func lessonChange(l domain.Lesson) Change {
+	return Change{Date: l.Date, Start: l.Start, End: l.End, Subject: subject(l), Subjects: l.Subjects, Cancelled: l.Cancelled, Removed: l.Removed, Ref: l.ID}
 }
 
 // pairLessons pairs each lesson of cur with at most one of old, all with the
@@ -226,7 +240,7 @@ func diffExams(inBoth func(string) bool, old, cur *domain.Snapshot) []Change {
 	for _, e := range old.Exams {
 		if !now[key(e)] && inBoth(e.Date) {
 			gone = append(gone, e)
-			out = append(out, Change{Kind: ExamRemoved, Date: e.Date, Start: e.Start, Subject: shorts(e.Subjects), Detail: e.Name, Ref: e.ID})
+			out = append(out, Change{Kind: ExamRemoved, Date: e.Date, Start: e.Start, Subject: shorts(e.Subjects), Subjects: e.Subjects, Detail: e.Name, Ref: e.ID})
 		}
 	}
 	var added, outside []domain.Exam
@@ -241,7 +255,7 @@ func diffExams(inBoth func(string) bool, old, cur *domain.Snapshot) []Change {
 	}
 	added = append(added, moved(gone, added, outside)...)
 	for _, e := range added {
-		out = append(out, Change{Kind: ExamAdded, Date: e.Date, Start: e.Start, Subject: shorts(e.Subjects), Detail: e.Name, Ref: e.ID})
+		out = append(out, Change{Kind: ExamAdded, Date: e.Date, Start: e.Start, Subject: shorts(e.Subjects), Subjects: e.Subjects, Detail: e.Name, Ref: e.ID})
 	}
 	return out
 }
@@ -298,7 +312,7 @@ func diffHomework(inBoth func(string) bool, old, cur *domain.Snapshot) []Change 
 	var out []Change
 	for _, h := range cur.Homework {
 		if !before[h.ID] && (h.Date == "" || inBoth(h.Date)) {
-			out = append(out, Change{Kind: HomeworkAdded, Date: h.DueDate, Subject: shorts(h.Subjects), Detail: h.Text, Ref: h.ID})
+			out = append(out, Change{Kind: HomeworkAdded, Date: h.DueDate, Subject: shorts(h.Subjects), Subjects: h.Subjects, Detail: h.Text, Ref: h.ID})
 		}
 	}
 	return out

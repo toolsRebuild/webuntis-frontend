@@ -24,6 +24,15 @@ describe("shell", () => {
     expect(root.querySelector(".topbar-title")?.textContent).toBe("B");
   });
 
+  it("does not count hidden changes after a refresh", async () => {
+    const ctx = await testContext(snapshot(), [], { subjects: { custom: { REL: { hidden: true } } } });
+    vi.spyOn(ctx.data, "refresh").mockResolvedValue([{ kind: "cancelled", subjects: [{ short: "REL" }] }]);
+    const root = document.createElement("div");
+    mountShell(root, ctx);
+    root.querySelector<HTMLButtonElement>("button[aria-label='Refresh now']")!.click();
+    await vi.waitFor(() => expect(ctx.toasts.items.get()[0]?.body).toBe("No changes"));
+  });
+
   it("does not re-render the view when only the query changes", async () => {
     const render = vi.fn(() => Object.assign(document.createElement("div"), { className: "view-b" }));
     const ctx = await testContext(snapshot(), [defineModule({ id: "b", title: "B", icon: "info", route: { path: "/b", render } })]);

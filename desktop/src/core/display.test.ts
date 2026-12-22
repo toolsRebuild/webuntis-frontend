@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Display, autoColor, elementName } from "./display";
+import type { Change, ChangeKind } from "./api/types";
 import { testContext } from "@/test/ctx";
 import { lesson, snapshot } from "@/test/fixtures";
 import subjects from "@/modules/subjects";
@@ -31,6 +32,23 @@ describe("names", () => {
   });
 });
 
+describe("overrides", () => {
+  it("leave out single fields that do not fit", async () => {
+    const custom = { MATH: { name: 5, color: "#ff0000", emoji: [], hidden: "no" }, ENG: null, GEO: "Geo", HIST: { name: "History", hidden: true } };
+    const d = await display({ subjects: { custom } });
+    expect(d.override("MATH")).toEqual({ color: "#ff0000", hidden: false });
+    expect(["ENG", "GEO", "HIST"].map((short) => d.subjectName({ short }))).toEqual(["ENG", "GEO", "History"]);
+    expect(d.override("HIST").hidden).toBe(true);
+  });
+
+  it("find a code by its whole name", async () => {
+    const d = await display({ subjects: { custom: { "D.LK": { name: "German" } } } });
+    expect(d.subjectName({ short: "D.LK" })).toBe("German");
+    expect(d.subjectName({ short: "D" })).toBe("D");
+    expect(d.subjectName({ short: "constructor" })).toBe("constructor"); // every object has one
+  });
+});
+
 describe("filters", () => {
   const lessons = [math, event, cancelled];
   const subjectsOf = (ls: typeof lessons) => ls.map((l) => l.subjects[0]?.short ?? "event");
@@ -49,6 +67,61 @@ describe("filters", () => {
     const d = await display({ subjects: { custom: { MATH: { hidden: true } } }, filters: { hideCancelled: true } });
     expect(subjectsOf(d.visibleLessons(lessons))).toEqual(["event"]);
     expect(d.visibleExams([{ id: "1", date: "", subjects: [{ short: "MATH" }], teachers: [], rooms: [] }])).toEqual([]);
+  });
+});
+
+describe("visibleChanges", () => {
+  const change = (kind: ChangeKind, ...subjects: string[]): Change => ({ kind, subjects: subjects.map((short) => ({ short, long: `${short} long` })) });
+  const changes = [change("cancelled", "MATH"), change("exam-added", "ENG"), change("room-change"), change("message-new")];
+  const kinds = async (settings: Record<string, unknown>) => (await display(settings)).visibleChanges(changes).map((c) => c.kind);
+
+  it("follow the hidden subjects and the filter like the lessons do", async () => {
+    expect(await kinds({})).toEqual(["cancelled", "exam-added", "room-change", "message-new"]);
+    expect(await kinds({ subjects: { custom: { MATH: { hidden: true } } } })).toEqual(["exam-added", "room-change", "message-new"]);
+    expect(await kinds({ filters: { mode: "except", subjects: ["math long"] } })).toEqual(["exam-added", "room-change", "message-new"]);
+    // "only" hides events, which have no subject, but messages never had one
+    expect(await kinds({ filters: { mode: "only", subjects: ["MATH"] } })).toEqual(["cancelled", "message-new"]);
+  });
+
+  it("leave out states that are hidden everywhere", async () => {
+    const changes: Change[] = [
+      { ...change("cancelled", "MATH"), cancelled: true },
+      { ...change("lesson-added", "MATH"), cancelled: true }, // a cancellation with an info text
+      { ...change("substitution", "MATH"), removed: true },
+      change("room-change", "MATH"),
+    ];
+    const left = async (filters: Record<string, unknown>) => (await display({ filters })).visibleChanges(changes).map((c) => c.kind);
+    expect(await left({ hideCancelled: true })).toEqual(["substitution", "room-change"]);
+    expect(await left({ hideRemoved: true })).toEqual(["cancelled", "lesson-added", "room-change"]);
+  });
+
+  it("judge a replaced subject like the lesson itself", async () => {
+    const d = await display({ subjects: { custom: { REL: { hidden: true } } } });
+    const c: Change = { kind: "substitution", subjects: [{ short: "REL", status: "REMOVED" }, { short: "MATH" }] };
+    expect(d.visibleChanges([c])).toEqual([c]);
+  });
+
+  describe("when the subject of a lesson changes", () => {
+    const at = { date: "2026-10-05", start: "08:00" };
+    const dropped = (...subjects: string[]): Change => ({ ...at, ...change("lesson-dropped", ...subjects) });
+    const added = (...subjects: string[]): Change => ({ ...at, ...change("lesson-added", ...subjects) });
+    const onlyMath = { filters: { mode: "only", subjects: ["MATH"] } };
+    const hideRel = { subjects: { custom: { REL: { hidden: true } } } };
+
+    it.each<[string, Record<string, unknown>, Change[], ChangeKind[]]>([
+      ["tell that a hidden one replaces a shown one", onlyMath, [added("GEO"), dropped("MATH")], ["lesson-added", "lesson-dropped"]],
+      ["do not mix up lessons at other times", onlyMath, [{ ...added("GEO"), start: "09:00" }, dropped("MATH")], ["lesson-dropped"]],
+      ["tell a new one that is shown only once", onlyMath, [added("GEO"), added("MATH", "ART"), dropped("MATH")], ["lesson-added", "lesson-dropped"]],
+      ["stay quiet about a lesson that was hidden before as well", hideRel, [added("REL", "GEO"), dropped("REL", "ETH")], []],
+      ["tell that a longer event replaces a shown one", onlyMath, [{ ...added(), end: "10:50" }, { ...dropped("MATH"), start: "08:55", end: "09:45" }], ["lesson-added", "lesson-dropped"]],
+      ["tell it also when a parallel lesson gets an info text", hideRel, [added("REL"), added("ENG"), dropped("ENG"), dropped("MATH")], ["lesson-added", "lesson-added", "lesson-dropped", "lesson-dropped"]],
+      ["stay quiet when the shown one is only cancelled with an info text", { ...hideRel, filters: { hideCancelled: true } }, [added("REL"), { ...added("MATH"), cancelled: true }, dropped("MATH")], ["lesson-dropped"]],
+      ["do not mix up days", onlyMath, [{ ...added("GEO"), date: "2026-10-06" }, dropped("MATH")], ["lesson-dropped"]],
+      ["stay quiet about a cancelled replacement", { filters: { ...onlyMath.filters, hideCancelled: true } }, [{ ...added("GEO"), cancelled: true }, dropped("MATH")], ["lesson-dropped"]],
+      ["stay quiet about later changes of the hidden one", hideRel, [{ ...at, kind: "room-change", subjects: [{ short: "REL", replaces: "MATH" }] }], []],
+    ])("%s", async (_, settings, changes, want) => {
+      expect((await display(settings)).visibleChanges(changes).map((c) => c.kind)).toEqual(want);
+    });
   });
 });
 

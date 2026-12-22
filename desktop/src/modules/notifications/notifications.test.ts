@@ -72,6 +72,21 @@ describe("describe", () => {
 });
 
 describe("announce", () => {
+  it("stays quiet about subjects the user has hidden", async () => {
+    const n = fakeNotifier();
+    setNotifier(n);
+    const ctx = await testContext(snapshot(), [notifications, subjects], {
+      notifications: { desktop: true }, filters: { mode: "except", subjects: ["Religion"] },
+    });
+    const rel: Change = { kind: "cancelled", date: tomorrow, subject: "REL", subjects: [{ short: "REL", long: "Religion" }] };
+    const math: Change = { kind: "cancelled", date: tomorrow, subject: "MATH", end: "08:50", cancelled: true, removed: true, subjects: [{ short: "MATH", long: "Mathematics" }] };
+    await announce(ctx, [rel]);
+    expect([ctx.toasts.items.get(), n.sent, ctx.settings.get("state.notifications.history", [])]).toEqual([[], [], []]);
+    await announce(ctx, [rel, math]);
+    expect(n.sent.map(([title]) => title)).toEqual(["MATH is cancelled"]);
+    expect(ctx.settings.get<{ change: Change }[]>("state.notifications.history")[0].change).toEqual({ kind: "cancelled", date: tomorrow, subject: "MATH" });
+  });
+
   it("filters by kind and date, toasts, notifies and keeps a history", async () => {
     const n = fakeNotifier();
     setNotifier(n);

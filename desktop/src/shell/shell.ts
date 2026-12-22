@@ -111,7 +111,7 @@ function statusArea(ctx: AppContext, scope: Scope): HTMLElement {
   const btn = h("button", { class: "icon-btn", title: ctx.i18n.t("Refresh now"), attrs: { "aria-label": ctx.i18n.t("Refresh now") } }, icon("refresh"));
   btn.addEventListener("click", async () => {
     try {
-      const changes = await ctx.data.refresh();
+      const changes = ctx.display.visibleChanges(await ctx.data.refresh());
       ctx.toasts.show("success", ctx.i18n.t("Refreshed"), changes.length ? ctx.i18n.plural(changes.length, "{n} change detected", "{n} changes detected") : ctx.i18n.t("No changes"), 2500);
     } catch (err) {
       ctx.toasts.show("error", ctx.i18n.t("Refresh failed"), (err as Error).message);

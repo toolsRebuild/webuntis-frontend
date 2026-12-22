@@ -2,12 +2,19 @@ import { ApiError, type ApiClient } from "./api/client";
 import type { SettingsDocument } from "./api/types";
 import { Signal, type ReadSignal, type Unsubscribe } from "./reactive";
 
-type Path = string; // dot separated, e.g. "ui.theme.accent"
+/** Dot separated, e.g. "ui.theme.accent". A list of keys is taken as it is,
+ * for keys that can contain a dot themselves, such as subject codes. */
+type Path = string | readonly string[];
 
+const keysOf = (path: Path): readonly string[] => (typeof path === "string" ? path.split(".") : path);
+
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+
+/** Only finds what is stored: "constructor" or "__proto__" exist on every object. */
 export function getPath(doc: unknown, path: Path): unknown {
   let cur = doc;
-  for (const key of path.split(".")) {
-    if (cur === null || typeof cur !== "object") return undefined;
+  for (const key of keysOf(path)) {
+    if (cur === null || typeof cur !== "object" || !Object.hasOwn(cur, key)) return undefined;
     cur = (cur as Record<string, unknown>)[key];
   }
   return cur;
@@ -15,7 +22,7 @@ export function getPath(doc: unknown, path: Path): unknown {
 
 /** Builds the nested merge patch {a: {b: value}} for "a.b". */
 export function patchFor(path: Path, value: unknown): SettingsDocument {
-  const keys = path.split(".");
+  const keys = keysOf(path);
   const root: SettingsDocument = {};
   let cur = root;
   keys.forEach((k, i) => {
@@ -27,10 +34,10 @@ export function patchFor(path: Path, value: unknown): SettingsDocument {
 
 function setPath(doc: SettingsDocument, path: Path, value: unknown): SettingsDocument {
   const out = structuredClone(doc);
-  const keys = path.split(".");
+  const keys = keysOf(path);
   let cur = out as Record<string, unknown>;
   keys.slice(0, -1).forEach((k) => {
-    if (typeof cur[k] !== "object" || cur[k] === null) cur[k] = {};
+    if (!Object.hasOwn(cur, k) || typeof cur[k] !== "object" || cur[k] === null) cur[k] = {};
     cur = cur[k] as Record<string, unknown>;
   });
   const last = keys[keys.length - 1];
@@ -45,10 +52,24 @@ function combinePatches(a: SettingsDocument, b: SettingsDocument): SettingsDocum
   const out = structuredClone(a);
   for (const [k, v] of Object.entries(b)) {
     const cur = out[k];
-    const isObj = (x: unknown) => !!x && typeof x === "object" && !Array.isArray(x);
-    out[k] = isObj(v) && isObj(cur) ? combinePatches(cur as SettingsDocument, v as SettingsDocument) : v;
+    out[k] = isObj(v) && isObj(cur) ? combinePatches(cur, v) : v;
   }
   return out;
+}
+
+/** array, object, string, number, boolean or null */
+const typeOf = (v: unknown): string => (v === null ? "null" : Array.isArray(v) ? "array" : typeof v);
+
+/** Whether a stored value can be used in the place of a default. */
+type Check = (value: unknown) => boolean;
+
+/** Whether patch deletes something that next puts an object back into. One
+ * patch cannot say both: the backend would merge into what is still there. */
+function revives(patch: SettingsDocument, next: SettingsDocument): boolean {
+  return Object.entries(next).some(([k, v]) => {
+    const cur = patch[k];
+    return isObj(v) && (cur === null || (isObj(cur) && revives(cur, v)));
+  });
 }
 
 /**
@@ -87,10 +108,15 @@ export function editList(value: unknown, edit: ListEdit): unknown[] {
  * that could not be saved is kept and sent again, before any newer one.
  * Defaults are registered by the settings schemas; get() falls back to
  * them for every missing value.
+ *
+ * The document can come from a file somebody edited or imported. Values that
+ * do not fit their setting are left out here, so no view has to expect them.
  */
 export class SettingsStore {
   private readonly doc = new Signal<SettingsDocument>({});
-  private readonly defaults = new Map<Path, unknown>();
+  private readonly defaults = new Map<string, unknown>();
+  private readonly checks = new Map<string, Check>();
+  private readonly warned = new Set<string>();
   private pending: SettingsDocument = {};
   /** Batches that still have to be sent, oldest first. */
   private unsent: SettingsDocument[] = [];
@@ -110,7 +136,7 @@ export class SettingsStore {
   constructor(private readonly api: ApiClient) {}
 
   async load(): Promise<void> {
-    this.doc.set(await this.api.getSettings());
+    this.doc.set(this.usable(await this.api.getSettings()));
   }
 
   /** Why the changes cannot be saved at the moment, or null. */
@@ -118,16 +144,49 @@ export class SettingsStore {
     return this.failingSig;
   }
 
-  /** The raw document (without defaults). */
+  /** The document without defaults and without values that do not fit. */
   get document(): ReadSignal<SettingsDocument> {
     return this.doc;
   }
 
-  registerDefault(path: Path, value: unknown): void {
+  /** Without a check, a stored value has to be of the default's type. */
+  registerDefault(path: string, value: unknown, check: Check = (v) => value === null || typeOf(v) === typeOf(value)): void {
     this.defaults.set(path, value);
+    this.checks.set(path, check);
+    const doc = this.doc.get();
+    const checked = this.usable(doc);
+    if (checked !== doc) this.doc.set(checked);
   }
 
-  defaultOf(path: Path): unknown {
+  /**
+   * The keys whose value in doc does not fit their setting, or the group above
+   * them if that is no object, such as "filters" in {"filters": "MATH"}.
+   */
+  misfits(doc: SettingsDocument): string[] {
+    const out = new Set<string>();
+    for (const [path, check] of this.checks) {
+      const keys = path.split(".");
+      const groups = keys.slice(1).map((_, i) => keys.slice(0, i + 1).join("."));
+      const broken = groups.find((g) => typeOf(getPath(doc, g)) !== "object");
+      const value = getPath(doc, broken ?? path);
+      if (value === undefined || (broken && value === null)) continue; // not set
+      if (broken || !check(value)) out.add(broken ?? path);
+    }
+    return [...out];
+  }
+
+  /** The document without the values that do not fit their setting. */
+  private usable(doc: SettingsDocument): SettingsDocument {
+    let out = doc;
+    for (const path of this.misfits(doc)) {
+      if (!this.warned.has(path)) console.warn(`settings: ignoring the value of ${path}, it does not fit`, getPath(doc, path));
+      this.warned.add(path); // every change reloads the document
+      out = setPath(out, path, undefined);
+    }
+    return out;
+  }
+
+  defaultOf(path: string): unknown {
     return this.defaults.get(path);
   }
 
@@ -138,9 +197,13 @@ export class SettingsStore {
 
   get<T>(path: Path, fallback?: T): T {
     const v = getPath(this.doc.get(), path);
-    if (v !== undefined) return v as T;
-    if (this.defaults.has(path)) return this.defaults.get(path) as T;
-    return fallback as T;
+    // Defaults are found by their dotted key only.
+    const key = typeof path === "string" ? path : undefined;
+    const known = key !== undefined && this.defaults.has(key);
+    // "state.*" has no schema, but its readers say what they expect.
+    const fits = known || fallback === undefined || fallback === null || typeOf(v) === typeOf(fallback);
+    if (v !== undefined && fits) return v as T;
+    return (known ? this.defaults.get(key) : fallback) as T;
   }
 
   /** Calls fn with the value of path now and whenever it changes. */
@@ -159,7 +222,9 @@ export class SettingsStore {
   set(path: Path, value: unknown): void {
     this.edits++;
     this.doc.set(setPath(this.doc.get(), path, value));
-    this.pending = combinePatches(this.pending, patchFor(path, value ?? null));
+    const patch = patchFor(path, value ?? null);
+    if (revives(this.pending, patch)) void this.flush();
+    this.pending = combinePatches(this.pending, patch);
     clearTimeout(this.timer);
     this.timer = setTimeout(() => void this.flush(), 250);
   }
@@ -255,7 +320,7 @@ export class SettingsStore {
 
   async replace(doc: SettingsDocument): Promise<void> {
     await this.flush();
-    this.doc.set(await this.api.replaceSettings(doc));
+    this.doc.set(this.usable(await this.api.replaceSettings(doc)));
   }
 
   async resetAll(): Promise<void> {
@@ -276,7 +341,7 @@ export class SettingsStore {
     if (run !== this.reloads) return; // a newer one is on its way
     if (edits !== this.edits) return this.reload(); // changed in the meantime
     this.outdated = false;
-    this.doc.set(doc);
+    this.doc.set(this.usable(doc));
   }
 
   private unsaved(): boolean {

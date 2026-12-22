@@ -1,4 +1,4 @@
-import type { Element, Exam, Homework, Lesson } from "./api/types";
+import type { Change, Element, Exam, Homework, Lesson } from "./api/types";
 import type { SettingsStore } from "./settings";
 
 /**
@@ -47,6 +47,17 @@ function matchesEntry(el: Element, entry: string): boolean {
   return el.short.toLowerCase() === e || (el.long ?? "").toLowerCase() === e;
 }
 
+function overlap(a: Change, b: Change): boolean {
+  if (a.date !== b.date) return false;
+  return a.start === b.start || ((a.start ?? "") < (b.end ?? "") && (b.start ?? "") < (a.end ?? ""));
+}
+
+/** An added and a dropped lesson that differ only in their info text. */
+function sameLesson(a: Change, b: Change): boolean {
+  const codes = (c: Change) => (c.subjects ?? []).filter((s) => s.status !== "REMOVED").map((s) => s.short).sort().join();
+  return overlap(a, b) && codes(a) === codes(b);
+}
+
 export class Display {
   constructor(private readonly settings: SettingsStore) {}
 
@@ -54,8 +65,12 @@ export class Display {
     return this.settings.get<NameMode>(`ui.names.${kind}`, "short");
   }
 
+  /** Field by field, so that a wrong value in the file does not cost the
+   * other settings of the subject or those of the others. */
   override(code: string): SubjectOverride {
-    return this.settings.get<Record<string, SubjectOverride>>("subjects.custom", {})[code] ?? {};
+    const o = this.settings.get<Record<string, unknown> | null>(["subjects", "custom", code]);
+    const text = (v: unknown) => (typeof v === "string" ? v : undefined);
+    return { name: text(o?.name), color: text(o?.color), emoji: text(o?.emoji), hidden: o?.hidden === true };
   }
 
   /** One subject element, with the user's name override applied. */
@@ -112,6 +127,29 @@ export class Display {
 
   visibleHomework(items: Homework[]): Homework[] {
     return items.filter((h) => this.keep(h.subjects));
+  }
+
+  /**
+   * Changes in what the user wants to see. A lesson whose subject changes
+   * comes as a dropped and an added one. If the new subject is hidden, the
+   * added one stays anyway, because the lesson would otherwise vanish without a
+   * word. Messages have no subject to filter by.
+   */
+  visibleChanges(changes: Change[]): Change[] {
+    const hideCancelled = this.settings.get<boolean>("filters.hideCancelled", false);
+    const hideRemoved = this.settings.get<boolean>("filters.hideRemoved", false);
+    const allowed = (c: Change) => !(hideCancelled && c.cancelled) && !(hideRemoved && c.removed);
+    const shown = (c: Change) => allowed(c) && this.keep(c.subjects ?? []);
+
+    const added = changes.filter((c) => c.kind === "lesson-added");
+    const dropped = changes.filter((c) => c.kind === "lesson-dropped");
+    const gone = dropped.filter((d) => shown(d) && !added.some((a) => sameLesson(a, d)));
+    const came = added.filter((a) => shown(a) && !dropped.some((d) => sameLesson(a, d)));
+    // A hidden lesson in the place of a shown one that nothing else shown took.
+    const replacing = added.filter(
+      (a) => allowed(a) && !dropped.some((d) => sameLesson(a, d)) && gone.some((d) => overlap(a, d) && !came.some((other) => overlap(other, d))),
+    );
+    return changes.filter((c) => c.kind === "message-new" || shown(c) || replacing.includes(c));
   }
 
   /**

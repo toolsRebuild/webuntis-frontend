@@ -68,6 +68,48 @@ func TestLessonChanges(t *testing.T) {
 	}
 }
 
+// The frontend filters by the subjects, which Subject alone does not allow: a
+// filter can name a subject by its long name.
+func TestChangesCarryTheirSubjects(t *testing.T) {
+	subjects := []domain.Element{{Short: "MATH", Long: "Mathematics"}}
+	l := lesson("2026-10-05", "08:00", "MATH", "AMB", "R101")
+	l.Subjects = subjects
+	full := snap("2026-10-05", "2026-10-09", l)
+	full.Exams = []domain.Exam{{ID: "e", Date: "2026-10-06", Subjects: subjects}}
+	full.Homework = []domain.Homework{{ID: "h", Date: "2026-10-06", Subjects: subjects}}
+	empty := snap("2026-10-05", "2026-10-09")
+
+	got := append(Diff(empty, full), Diff(full, empty)...)
+	if len(got) != 5 {
+		t.Fatalf("changes = %+v, want 5", got)
+	}
+	for _, c := range got {
+		if len(c.Subjects) != 1 || c.Subjects[0] != subjects[0] {
+			t.Errorf("%s: got subjects %+v, want %+v", c.Kind, c.Subjects, subjects)
+		}
+	}
+}
+
+// With an info text a cancellation is a new lesson that is cancelled.
+func TestChangesCarryTheStateOfTheLesson(t *testing.T) {
+	l := lesson("2026-10-05", "08:00", "MATH", "AMB", "R101")
+	l.End = "08:50"
+	gone := l
+	gone.Cancelled, gone.Removed, gone.Info = true, true, "Training course"
+	planned, cancelled := snap("2026-10-05", "2026-10-09", l), snap("2026-10-05", "2026-10-09", gone)
+	got := kinds(Diff(planned, cancelled))
+	if c := got[LessonAdded]; !c.Cancelled || !c.Removed || c.End != "08:50" {
+		t.Errorf("added: got %+v, want it cancelled and removed, until 08:50", c)
+	}
+	if c := got[LessonDropped]; c.Cancelled || c.Removed {
+		t.Errorf("dropped: got %+v, want the state it had", c)
+	}
+	// and the other way round, once the lesson takes place after all
+	if c := kinds(Diff(cancelled, planned))[LessonDropped]; !c.Cancelled || !c.Removed || c.End != "08:50" {
+		t.Errorf("dropped: got %+v, want it cancelled and removed, until 08:50", c)
+	}
+}
+
 func TestOnlyOverlappingDaysCompare(t *testing.T) {
 	old := snap("2026-10-05", "2026-10-06", lesson("2026-10-05", "08:00", "MATH", "AMB", "R101"))
 	cur := snap("2026-10-06", "2026-10-07", lesson("2026-10-07", "08:00", "ENG", "BRO", "R101"))
@@ -431,7 +473,11 @@ func TestParallelLessonsWithTheSameSubject(t *testing.T) {
 		reversed := slices.Clone(c.cur)
 		slices.Reverse(reversed)
 		for order, cur := range map[string][]domain.Lesson{"in order": c.cur, "reversed": reversed} {
-			if got := Diff(snap("2026-10-05", "2026-10-09", c.old...), snap("2026-10-05", "2026-10-09", cur...)); !reflect.DeepEqual(got, c.want) {
+			got := Diff(snap("2026-10-05", "2026-10-09", c.old...), snap("2026-10-05", "2026-10-09", cur...))
+			for i := range got { // see TestChangesCarryTheirSubjects and the test after it for these
+				got[i].Subjects, got[i].Cancelled = nil, false
+			}
+			if !reflect.DeepEqual(got, c.want) {
 				t.Errorf("%s, %s: got %+v, want %+v", c.name, order, got, c.want)
 			}
 		}
