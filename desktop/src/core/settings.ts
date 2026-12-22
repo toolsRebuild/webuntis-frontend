@@ -172,8 +172,9 @@ export class SettingsStore {
   /**
    * For a page that goes away: sends everything at once, because nothing runs
    * here any more when an answer arrives. If more than one batch waits, which
-   * takes a slow backend, their order is not certain then. The queue stays as
-   * it is, in case the page lives on (the back button can bring it back).
+   * takes a slow backend, an older value can arrive last. Merging them would
+   * not always be the same, see send(). The queue stays as it is, in case the
+   * page lives on (the back button can bring it back).
    */
   sendAll(): void {
     clearTimeout(this.timer);
