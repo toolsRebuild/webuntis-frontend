@@ -27,6 +27,8 @@ type countingProvider struct {
 	mu    sync.Mutex
 	room  string
 	err   error
+	// sectionErr fails the timetable only, like a partial error of the CLI.
+	sectionErr string
 	// gate, when set, holds back calls that are not fresh until it is closed.
 	// They answer with what was known when they started, like the CLI does
 	// from its cache.
@@ -53,6 +55,12 @@ func (p *countingProvider) Snapshot(ctx context.Context, q provider.Query) (*dom
 		return nil, err
 	}
 	d := q.From.Format("2006-01-02")
+	if p.sectionErr != "" {
+		return (&domain.Snapshot{
+			Meta:   domain.Meta{Provider: p.name, From: d, To: q.To.Format("2006-01-02")},
+			Errors: map[string]string{"timetable": p.sectionErr},
+		}).Ensure(), nil
+	}
 	return (&domain.Snapshot{
 		Meta: domain.Meta{Provider: p.name, From: d, To: q.To.Format("2006-01-02")},
 		Lessons: []domain.Lesson{{ID: "1", Date: d, Start: "08:00",
@@ -272,6 +280,58 @@ func TestCacheIsBounded(t *testing.T) {
 	}
 }
 
+// hangingProvider answers only when its context ends.
+type hangingProvider struct {
+	countingProvider
+	started chan struct{}
+}
+
+func (p *hangingProvider) Snapshot(ctx context.Context, _ provider.Query) (*domain.Snapshot, error) {
+	close(p.started)
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+func TestShutdownEndsRunningCalls(t *testing.T) {
+	p := &hangingProvider{started: make(chan struct{})}
+	store, err := settings.Open(filepath.Join(t.TempDir(), "s.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := New(store, func(settings.Backend) provider.Provider { return p }, events.NewBus(), slog.New(slog.NewTextHandler(io.Discard, nil)))
+	done := make(chan error, 1)
+	go func() { _, _, err := svc.Refresh(context.Background(), false); done <- err }()
+	<-p.started
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := svc.Shutdown(ctx); err != nil {
+		t.Fatalf("the call is still running: %v", err)
+	}
+	if err := <-done; err == nil {
+		t.Error("got no error from the call that was ended")
+	}
+	if _, err := svc.Overview(context.Background(), true); provider.KindOf(err) != provider.KindCancelled {
+		t.Errorf("got %v after the shutdown, want no new call", err)
+	}
+}
+
+func TestShutdownDoesNotWaitForever(t *testing.T) {
+	p := &countingProvider{name: "sample", delay: time.Second} // does not look at its context meanwhile
+	svc, _ := setup(t, map[string]*countingProvider{"sample": p})
+	done := make(chan struct{})
+	go func() { defer close(done); _, _, _ = svc.Refresh(context.Background(), false) }()
+	for p.calls.Load() < 1 {
+		time.Sleep(time.Millisecond)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
+	defer cancel()
+	if err := svc.Shutdown(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("got %v, want the end of the context", err)
+	}
+	<-done
+}
+
 // "Refresh now" during a background refresh, which may answer from the CLI's
 // cache: it needs its own call, and the older answer must not come back.
 func TestRefreshNowOvertakesTheBackgroundRefresh(t *testing.T) {
@@ -471,7 +531,7 @@ func TestLateAnswerForAnotherWindow(t *testing.T) {
 	ahead(60)
 	want := refresh(false)
 	ahead(7)
-	p.delay = 100 * time.Millisecond
+	p.gate, p.holdFresh = make(chan struct{}), true
 	late := make(chan string, 1)
 	go func() { late <- refresh(true) }()
 	for p.calls.Load() < 2 {
@@ -479,6 +539,7 @@ func TestLateAnswerForAnotherWindow(t *testing.T) {
 	}
 	ahead(60)
 	refresh(false) // from the cache
+	close(p.gate)
 	if got := <-late; got != want {
 		t.Errorf("late answer: got a window up to %s, want %s", got, want)
 	}
@@ -607,6 +668,62 @@ func TestRefreshDetectsChanges(t *testing.T) {
 	want := []string{"snapshot", "snapshot", "changes"}
 	if len(types) != 3 || types[2] != want[2] {
 		t.Errorf("events = %v, want %v", types, want)
+	}
+}
+
+// A short failure of one section must neither report its lessons as dropped
+// nor hide what changed meanwhile.
+func TestRefreshComparesWithTheLastGoodTimetable(t *testing.T) {
+	p := &countingProvider{name: "sample", room: "R1"}
+	svc, store := setup(t, map[string]*countingProvider{"sample": p})
+	refresh := func(room, sectionErr string) []changes.Change {
+		t.Helper()
+		p.mu.Lock()
+		p.room, p.sectionErr = room, sectionErr
+		p.mu.Unlock()
+		_, diff, err := svc.Refresh(context.Background(), true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return diff
+	}
+	refresh("R1", "")
+	if diff := refresh("R1", "HTTP 503"); len(diff) != 0 {
+		t.Errorf("failed timetable: got %+v, want no changes", diff)
+	}
+	if diff := refresh("R2", ""); len(diff) != 1 || diff[0].Kind != changes.RoomChange {
+		t.Errorf("recovery: got %+v, want the room change", diff)
+	}
+
+	// what changes while the detection is off is not reported later
+	detect := func(on bool) {
+		t.Helper()
+		if err := store.Patch(settings.Document{"backend": map[string]any{"detectChanges": on}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	detect(false)
+	if diff := refresh("R3", ""); len(diff) != 0 {
+		t.Errorf("detection off: got %+v, want no changes", diff)
+	}
+	detect(true)
+	if diff := refresh("R3", ""); len(diff) != 0 {
+		t.Errorf("detection on again: got %+v, want no changes", diff)
+	}
+}
+
+func TestSwitchingTheProviderReportsNoChanges(t *testing.T) {
+	svc, store := setup(t, map[string]*countingProvider{
+		"sample": {name: "sample", room: "R1"}, "cli": {name: "cli", room: "R2"},
+	})
+	if _, _, err := svc.Refresh(context.Background(), true); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Patch(settings.Document{"backend": map[string]any{"provider": "cli"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, diff, err := svc.Refresh(context.Background(), true); err != nil || len(diff) != 0 {
+		t.Errorf("got %+v, %v, want no changes", diff, err)
 	}
 }
 

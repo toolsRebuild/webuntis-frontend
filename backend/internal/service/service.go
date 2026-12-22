@@ -74,7 +74,8 @@ type Service struct {
 	switchSeq   int // the last call of the data source before the current one
 	cache       map[string]cacheEntry
 	inflight    map[string]*call
-	seq         int // number of the last call
+	baseline    changes.Baseline // the overview the next refresh is compared with
+	seq         int              // number of the last call
 	overview    *domain.Snapshot
 	overviewSeq int    // number of the call that loaded overview
 	overviewKey string // its window
@@ -83,6 +84,10 @@ type Service struct {
 	lastErr     *ErrorInfo
 	lastErrSeq  int // number of the call that failed
 	kick        chan struct{}
+
+	stopping bool
+	quit     chan struct{}  // closed by Shutdown
+	calls    sync.WaitGroup // running provider calls
 }
 
 // New creates the service and subscribes it to settings changes.
@@ -90,7 +95,7 @@ func New(store *settings.Store, factory Factory, bus *events.Bus, log *slog.Logg
 	s := &Service{
 		store: store, factory: factory, bus: bus, log: log, now: time.Now,
 		cache: map[string]cacheEntry{}, inflight: map[string]*call{},
-		kick: make(chan struct{}, 1),
+		kick: make(chan struct{}, 1), quit: make(chan struct{}),
 	}
 	s.cfg = store.Backend()
 	s.prov = factory(s.cfg)
@@ -117,6 +122,7 @@ func (s *Service) onSettings(doc settings.Document) {
 		s.prov = s.factory(cfg)
 		s.switchSeq = s.seq
 		s.cache = map[string]cacheEntry{}
+		s.baseline = changes.Baseline{}
 		s.inflight = map[string]*call{} // nobody may join a call of the old provider
 		s.overview, s.overviewSeq, s.overviewKey = nil, 0, ""
 		s.lastErr = nil
@@ -223,9 +229,9 @@ func (s *Service) loadOnce(ctx context.Context, q provider.Query) (*domain.Snaps
 	// The call is shared, so it must not die with one caller: an HTTP request
 	// that goes away (window closed, reload) would otherwise cancel the CLI for
 	// everyone waiting on it, including the background refresh, which then
-	// reports "untis did not answer in time" for a perfectly healthy backend.
+	// reports a cancelled call for a perfectly healthy backend.
 	// Values are kept; the provider applies its own timeout.
-	c.snap, c.err = prov.Snapshot(context.WithoutCancel(ctx), q)
+	c.snap, c.err = s.call(context.WithoutCancel(ctx), prov, q)
 
 	s.mu.Lock()
 	if c.seq > s.switchSeq {
@@ -272,6 +278,49 @@ func (s *Service) evict() {
 	sort.Slice(browsed, func(i, j int) bool { return s.cache[browsed[i]].used.Before(s.cache[browsed[j]].used) })
 	for _, key := range browsed[:len(browsed)-maxCachedWindows] {
 		delete(s.cache, key)
+	}
+}
+
+// call asks the provider. Shutdown ends it.
+func (s *Service) call(ctx context.Context, prov provider.Provider, q provider.Query) (*domain.Snapshot, error) {
+	s.mu.Lock()
+	if s.stopping {
+		s.mu.Unlock()
+		return nil, provider.Errorf(provider.KindCancelled, "untisd is stopping")
+	}
+	s.calls.Add(1)
+	s.mu.Unlock()
+	defer s.calls.Done()
+
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go func() {
+		select {
+		case <-s.quit:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	return prov.Snapshot(ctx, q)
+}
+
+// Shutdown ends the running provider calls and waits until they have, but not
+// longer than ctx. An untis program would otherwise outlive untisd.
+func (s *Service) Shutdown(ctx context.Context) error {
+	s.mu.Lock()
+	if !s.stopping {
+		s.stopping = true
+		close(s.quit)
+	}
+	s.mu.Unlock()
+
+	done := make(chan struct{})
+	go func() { s.calls.Wait(); close(done) }()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
 	}
 }
 
@@ -330,9 +379,9 @@ func (s *Service) Refresh(ctx context.Context, fresh bool) (*domain.Snapshot, []
 		s.bus.Publish(events.TypeError, info)
 		return nil, nil, err
 	}
-	var diff []changes.Change
-	if s.cfg.DetectChanges && s.overview != nil && s.overview != snap {
-		diff = changes.Diff(s.overview, snap)
+	diff := s.baseline.Advance(snap) // also when switched off, or switching it on would report old changes
+	if !s.cfg.DetectChanges {
+		diff = nil
 	}
 	s.overview, s.overviewSeq, s.overviewKey = snap, seq, key
 	if seq > s.lastErrSeq {

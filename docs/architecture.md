@@ -47,13 +47,18 @@ cmd/untisd ──▶ api ──▶ service ──▶ provider ──┬──▶
     codes onto error kinds. `LibRunner` runs the untis code compiled into
     `untisd` (`github.com/toolsRebuild/webuntis-scraper/go/untis`, the
     default); `ExecRunner` runs a configured program instead (the Python
-    version for 2FA/SSO). Both answer the same way, so nothing else
+    version for 2FA/SSO). After a timeout, or when `untisd` stops, it ends
+    the program together with what it started. Both answer the same way, so nothing else
     depends on which one is used. `Setup` runs `untis init` for the login
     dialog the same way.
 - **service** owns the active provider, caches snapshots per window,
   coalesces concurrent requests, refreshes an overview window in the
-  background, diffs it with **changes** and publishes on **events**. It
-  swaps the provider when the data source settings change.
+  background, diffs it with **changes** and publishes on **events**. A
+  section that failed is not compared; the next good one is compared with
+  the last good one of the same source. The CLI's second source, which it
+  uses while the first one fails, is forgotten when the first one is
+  back. The service swaps the provider when the data source settings
+  change.
 - **settings** stores one JSON document atomically with mode 600. The
   frontend owns its schema; the backend only reads the `backend` subtree.
   A broken file is renamed to `settings.json.broken-<time>`, and the app
