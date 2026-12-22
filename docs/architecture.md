@@ -59,6 +59,13 @@ cmd/untisd ──▶ api ──▶ service ──▶ provider ──┬──▶
   A broken file is renamed to `settings.json.broken-<time>`, and the app
   starts with the defaults and says so in a banner. With `-settings FILE`
   it is an error instead, because the file may belong to something else.
+  A patch replaces a list as a whole, unless it says
+  `{"$edit": {"append": […], "prepend": […], "remove": […], "keep": N}}`.
+  Marks and the notification history use that, because several tabs change
+  them.
+- **instance** lets only one `untisd` use a settings file, with a lock on
+  `settings.json.lock`. The web edition stores the link to its page there, so
+  that a second start opens that page.
 - **update** looks for newer releases and installs one when the user
   presses the update button; see [Updates](#updates) below.
 - **api** serves it on 127.0.0.1 with a per-process token:
@@ -71,7 +78,7 @@ cmd/untisd ──▶ api ──▶ service ──▶ provider ──┬──▶
 | GET | `/api/overview[?fresh=1]` | the background-refreshed window |
 | POST | `/api/refresh` | refetch now; returns the changes |
 | GET | `/api/who?code=` | explain a code |
-| GET/PUT/PATCH/DELETE | `/api/settings` | read, replace, merge-patch, reset |
+| GET/PUT/PATCH/DELETE | `/api/settings` | read, replace, merge-patch (with `$edit` for lists), reset |
 | GET | `/api/update` | the updater's state: newer release, progress, result |
 | POST | `/api/update/check` | look for a newer release now |
 | POST | `/api/update/apply` | the update button: download and install; progress arrives as events |
@@ -171,6 +178,7 @@ the loopback interface.
 | `schema.ts` | declarative settings fields |
 | `settings.ts` | settings store: instant local writes, batched merge patches (kept and sent again when a save fails), defaults |
 | `save-on-close.ts` | sends the last changes when the tab or the window is closed |
+| `tabs.ts` | picks one tab of the browser for what must happen only once |
 | `data.ts` | overview snapshot, on-demand windows, live updates |
 | `update.ts` | the updater's state for the update button and the status page |
 | `display.ts` | names, subject overrides, colours and filters — every view uses it |

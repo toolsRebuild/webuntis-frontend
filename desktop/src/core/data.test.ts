@@ -80,7 +80,7 @@ describe("DataService", () => {
     bus.on("changes", seen);
     data.start();
     emit({ type: "changes", at: "", data: [{ kind: "cancelled" }] });
-    expect(seen).toHaveBeenCalledWith([{ kind: "cancelled" }]);
+    expect(seen).toHaveBeenCalledWith({ list: [{ kind: "cancelled" }], at: "", id: undefined });
   });
 
   it("keeps errors as ErrorInfo and clears them on success", async () => {
@@ -129,7 +129,7 @@ describe("DataService", () => {
     bus.on("changes", seen);
     data.start();
     emit({ type: "changes", at: "", data: [{ kind: "cancelled" }], id: "7" });
-    expect(seen).toHaveBeenCalledWith([{ kind: "cancelled" }]);
+    expect(seen).toHaveBeenCalledWith({ list: [{ kind: "cancelled" }], at: "", id: "7" });
     get.mockRestore();
     set.mockRestore();
   });

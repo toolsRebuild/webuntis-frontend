@@ -80,7 +80,7 @@ export class DataService {
           case "changes":
             // Remembered first: if showing the changes fails, they are not shown twice later.
             if (ev.id) writeLastChange(ev.id);
-            this.bus.emit("changes", (ev.data as Change[]) ?? []);
+            this.bus.emit("changes", { list: (ev.data as Change[]) ?? [], at: ev.at, id: ev.id });
             break;
           case "error":
             this.errorSig.set(ev.data as ErrorInfo);
