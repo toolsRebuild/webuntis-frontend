@@ -165,8 +165,11 @@ function buildAxis(ctx: AppContext, snap: Snapshot, lessons: Lesson[]): { axis: 
     return { axis: linearAxis(start, end, opt<number>(ctx, "pxPerMinute")), shown: lessons };
   }
   const grid = effectiveGrid(snap.timeGrid, lessons);
-  const first = opt<number>(ctx, "firstPeriod");
-  const last = opt<number>(ctx, "lastPeriod");
+  // Without a grid of the school the periods are numbered by the lessons at
+  // hand, so the same number means another time each day.
+  const limited = snap.timeGrid.length > 0;
+  const first = limited ? opt<number>(ctx, "firstPeriod") : 0;
+  const last = limited ? opt<number>(ctx, "lastPeriod") : 0;
   return {
     axis: periodAxis(clipGrid(grid, first, last), opt<number>(ctx, "rowHeight"), opt<number>(ctx, "breakHeight")),
     shown: clipLessons(lessons, grid, first, last),
@@ -178,7 +181,8 @@ function buildGrid(ctx: AppContext, scope: Scope, snap: Snapshot, days: string[]
   const { axis, shown: lessons } = buildAxis(ctx, snap, all);
   const now = today();
 
-  if (!lessons.length && !days.some((d) => holidayOn(d, snap.holidays))) {
+  // Holidays alone are worth a grid, but not when lessons were left out of it.
+  if (!lessons.length && (all.length || !days.some((d) => holidayOn(d, snap.holidays)))) {
     return h("div", { class: "card empty" }, all.length ? ctx.i18n.t("All lessons are outside of the periods shown.") : ctx.i18n.t("No lessons in this period."));
   }
 

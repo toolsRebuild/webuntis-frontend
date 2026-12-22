@@ -83,9 +83,10 @@ export function clipGrid(grid: Period[], first: number, last: number): Period[] 
 export function clipLessons<T extends { start: string; end: string }>(lessons: T[], grid: Period[], first: number, last: number): T[] {
   const shown = clipGrid(grid, first, last);
   if (!shown.length) return [];
-  const from = first > 1 ? shown[0].start : "";
-  const to = last > 0 && last < grid.length ? shown[shown.length - 1].end : "24:00";
-  return lessons.filter((l) => l.end > from && l.start < to);
+  const from = first > 0 ? shown[0].start : "";
+  const to = last > 0 && last <= grid.length ? shown[shown.length - 1].end : "24:00";
+  // An event until midnight ends at 00:00.
+  return lessons.filter((l) => (l.end > from || l.end < l.start) && l.start < to);
 }
 
 export interface Placed<T> {

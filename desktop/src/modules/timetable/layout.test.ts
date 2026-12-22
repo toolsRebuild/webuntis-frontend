@@ -58,14 +58,16 @@ describe("clipLessons", () => {
     lesson("08:55", "09:45", "TWO"),
     lesson("10:00", "10:50", "THREE"),
     lesson("18:00", "19:00", "LATE"),
+    lesson("23:30", "00:00", "BALL"),
   ];
   it.each([
-    [0, 0, "EARLY ONE DOUBLE TWO THREE LATE"],
-    [2, 0, "DOUBLE TWO THREE LATE"],
+    [0, 0, "EARLY ONE DOUBLE TWO THREE LATE BALL"],
+    [2, 0, "DOUBLE TWO THREE LATE BALL"],
     [0, 2, "EARLY ONE DOUBLE TWO"],
     [2, 2, "DOUBLE TWO"],
-    [1, 3, "EARLY ONE DOUBLE TWO THREE LATE"], // the whole grid is no limit
-    [0, 20, "EARLY ONE DOUBLE TWO THREE LATE"],
+    [1, 0, "ONE DOUBLE TWO THREE LATE BALL"],
+    [1, 3, "ONE DOUBLE TWO THREE"],
+    [0, 20, "EARLY ONE DOUBLE TWO THREE LATE BALL"],
     [4, 0, ""], // no such period
   ])("periods %i to %i", (first, last, want) => {
     expect(clipLessons(lessons, grid, first, last).map((l) => l.subjects[0].short).join(" ")).toBe(want);

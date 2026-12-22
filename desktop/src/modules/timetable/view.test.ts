@@ -70,8 +70,15 @@ describe("timetable view", () => {
     };
     expect((await day({ firstPeriod: 2 })).textContent).toContain("All lessons are outside of the periods shown.");
     expect((await day({}, { lessons: [] })).textContent).toContain("No lessons in this period.");
-    // a school without a time grid gets one from the lessons
-    expect((await day({}, { timeGrid: [] })).querySelectorAll(".tt-lesson")).toHaveLength(1);
+    // cancelled lessons are hidden for another reason
+    const cancelled = lesson("2026-10-07", "08:00", "08:50", "MATH", { status: "cancelled", cancelled: true });
+    expect((await day({ hideCancelled: true }, { lessons: [cancelled] })).textContent).toContain("No lessons in this period.");
+    const holidays = [{ id: "1", name: "Made-up day", start: "2026-10-07", end: "2026-10-07" }];
+    expect((await day({ firstPeriod: 2 }, { holidays })).textContent).toContain("All lessons are outside of the periods shown.");
+    expect((await day({}, { holidays, lessons: [] })).textContent).toContain("Made-up day");
+    expect((await day({ hideCancelled: true }, { holidays, lessons: [cancelled] })).textContent).toContain("Made-up day");
+    // a school without a time grid has no fixed periods to hide
+    expect((await day({ firstPeriod: 2, lastPeriod: 2 }, { timeGrid: [] })).querySelectorAll(".tt-lesson")).toHaveLength(1);
   });
 
   it("follows the settings", async () => {
