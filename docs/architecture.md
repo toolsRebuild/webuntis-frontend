@@ -229,6 +229,8 @@ Settings are data. A module lists sections of typed fields — `toggle`,
 From that the app derives the settings page, search, defaults, reset
 buttons, visibility rules (`visibleIf`) and import/export. Reading a value
 is `ctx.settings.get("exams.soonDays")`; it falls back to the default.
+A stored value that does not fit its field, for example from an edited
+file, counts as not set. `custom` fields can say with `check` what fits.
 
 The whole document is stored by the backend. Besides module settings it
 holds `backend.*` (read by `untisd`), `keys.*` (shortcuts) and `state.*`

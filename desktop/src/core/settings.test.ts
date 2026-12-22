@@ -51,4 +51,26 @@ describe("SettingsStore", () => {
     expect(seen.mock.calls).toEqual([["dark"], ["light"]]);
     vi.useRealTimers();
   });
+
+  it("ignores values of the wrong type, wherever they come from", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { api } = fakeApi({ keys: { a: 5 }, list: "MATH", state: { done: 5, read: ["1"] } });
+    api.replaceSettings = vi.fn(async (doc) => doc);
+    const s = new SettingsStore(api);
+    s.registerDefault("list", []);
+    await s.load();
+    expect(s.get("list")).toEqual([]);
+    expect(s.isSet("list")).toBe(false);
+
+    s.registerDefault("keys.a", "mod+a"); // the shortcuts are registered after loading
+    expect(s.get("keys.a")).toBe("mod+a");
+    await s.replace({ list: 5 });
+    expect(s.get("list")).toEqual([]);
+
+    await s.load();
+    expect(s.get("state.done", [])).toEqual([]); // no schema: the fallback decides
+    expect(s.get("state.read", [])).toEqual(["1"]);
+    expect(s.get("state.done")).toBe(5);
+    warn.mockRestore();
+  });
 });

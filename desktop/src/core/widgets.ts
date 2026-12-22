@@ -33,6 +33,13 @@ export interface WidgetSlot {
   size: WidgetSize;
 }
 
+const sizes: readonly unknown[] = ["small", "medium", "large", "full"] satisfies WidgetSize[];
+
+/** Whether a stored value is a dashboard layout. */
+export function isLayout(value: unknown): boolean {
+  return Array.isArray(value) && value.every((s) => typeof s?.id === "string" && typeof s.enabled === "boolean" && sizes.includes(s.size));
+}
+
 export function allWidgets(ctx: AppContext): WidgetDef[] {
   return ctx.modules.all().flatMap((m) => m.widgets ?? []);
 }

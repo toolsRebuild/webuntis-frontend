@@ -18,6 +18,13 @@ export interface SubjectOverride {
   hidden?: boolean;
 }
 
+/** Whether a stored value is a map of subject overrides. */
+export function isOverrides(value: unknown): boolean {
+  const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+  const text = (v: unknown) => v === undefined || typeof v === "string";
+  return isObj(value) && Object.values(value).every((o) => isObj(o) && text(o.name) && text(o.color) && text(o.emoji));
+}
+
 export interface SubjectStyle {
   color?: string;
   emoji?: string;

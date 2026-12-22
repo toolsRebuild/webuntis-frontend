@@ -1,6 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { setupModules } from "@/core/bootstrap";
+import { allCommands, bindingKey } from "@/core/commands";
 import { Scope } from "@/core/reactive";
 import { collectSections, registerDefaults } from "@/core/schema";
+import { patchFor } from "@/core/settings";
 import { settle, testContext } from "@/test/ctx";
 import { snapshot } from "@/test/fixtures";
 import appearance from "./appearance";
@@ -8,6 +11,15 @@ import datasource from "./datasource";
 import general from "./general";
 import { modules } from "./index";
 import status from "./status";
+
+window.matchMedia ??= ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+
+function mergeDeep(a: Record<string, unknown>, b: Record<string, unknown>): Record<string, unknown> {
+  const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+  const out = { ...a };
+  for (const [k, v] of Object.entries(b)) out[k] = isObj(v) && isObj(out[k]) ? mergeDeep(out[k], v) : v;
+  return out;
+}
 
 describe("module list", () => {
   it("has unique ids, routes and setting keys", async () => {
@@ -17,6 +29,40 @@ describe("module list", () => {
     expect(new Set(paths).size).toBe(paths.length);
     expect(collectSections(ctx).length).toBeGreaterThan(5);
   });
+});
+
+describe("settings of a wrong type", () => {
+  beforeAll(() => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+  afterAll(() => {
+    vi.restoreAllMocks();
+  });
+
+  it.each([5, "MATH", true, null, [], [null], [5], {}, { MATH: 5 }, { MATH: { name: 5 } }].map((v) => [JSON.stringify(v), v]))("%s everywhere breaks no page", async (_, value) => {
+    const probe = await testContext(snapshot(), modules);
+    const keys = [
+      ...collectSections(probe).flatMap((s) => s.fields.map((f) => f.key)),
+      ...allCommands(probe).map((c) => bindingKey(c.id)),
+      "state.homework.done", "state.messages.read", "state.notifications.history", "state.lastPage",
+    ];
+    const doc = keys.reduce<Record<string, unknown>>((d, key) => mergeDeep(d, patchFor(key, value)), {});
+
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const ctx = await testContext(snapshot({ homework: [{ id: "1", date: "2026-10-05", dueDate: "2026-10-07", text: "Read", completed: false, subjects: [{ short: "MATH" }], teachers: [], attachments: [] }] }), modules, doc);
+    const off = setupModules(ctx);
+    const scope = new Scope();
+    for (const m of modules) {
+      if (!m.route) continue;
+      const page = m.route.render(ctx, scope, new URLSearchParams({ date: "2026-10-07" }));
+      await ctx.data.loadOverview();
+      await settle();
+      expect(page.textContent, m.id).not.toMatch(/failed/);
+    }
+    expect(error).not.toHaveBeenCalled();
+    scope.dispose();
+    off();
+  }, 30_000);
 });
 
 describe("datasource", () => {
@@ -58,8 +104,6 @@ describe("general", () => {
 });
 
 describe("appearance", () => {
-  window.matchMedia ??= ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
-
   it("applies the theme live", async () => {
     const ctx = await testContext(snapshot(), [appearance], { ui: { theme: { mode: "dark", accent: "#ff0000" } } });
     const off = appearance.setup!(ctx) as () => void;

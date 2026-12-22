@@ -1,3 +1,4 @@
+import { isOverrides } from "@/core/display";
 import { defineModule } from "@/core/module";
 import { subjectEditor } from "./editor";
 
@@ -21,7 +22,7 @@ export default defineModule({
       order: 25,
       description: "Rename, colour or hide subjects. Changes only affect this app.",
       fields: [
-        { key: "subjects.custom", type: "custom", label: "Subjects", default: {}, render: subjectEditor, keywords: ["rename", "emoji", "colour", "color", "hide"] },
+        { key: "subjects.custom", type: "custom", label: "Subjects", default: {}, render: subjectEditor, check: isOverrides, keywords: ["rename", "emoji", "colour", "color", "hide"] },
         {
           key: "subjects.colorMode", type: "segmented", label: "Colour lessons by", default: "status",
           description: "Status keeps WebUntis' meaning; Subject colours regular lessons by subject; Always colours every lesson by subject.",
