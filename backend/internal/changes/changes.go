@@ -76,6 +76,9 @@ func (b *Baseline) Advance(cur *domain.Snapshot) []Change {
 	}
 	compare("timetable", timetable, timetable == "jsonrpc", diffLessons)
 	compare("exams", exams, derived, diffExams)
+	if derived && timetable != "jsonrpc" { // the first timetable is back, so are its exams
+		delete(b.last["exams"], "timetable_fallback/jsonrpc")
+	}
 	compare("homework", "", false, diffHomework)
 	compare("messages", "", false, diffMessages)
 	sort.SliceStable(out, func(i, j int) bool {

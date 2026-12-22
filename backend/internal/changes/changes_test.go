@@ -343,3 +343,45 @@ func TestDerivedExamsBelongToTheirTimetable(t *testing.T) {
 		}
 	}
 }
+
+func TestDerivedExamsAreNotRepeated(t *testing.T) {
+	from := func(timetable, date string) *domain.Snapshot {
+		s := snap("2026-10-05", "2026-10-09")
+		s.Exams = []domain.Exam{{ID: date, Date: date}}
+		s.Meta.TimetableBy, s.Meta.ExamsBy = timetable, "timetable_fallback"
+		return s
+	}
+	var b Baseline
+	b.Advance(from("rest_v1", "2026-10-07"))
+	b.Advance(from("jsonrpc", "2026-10-07"))
+	if got := b.Advance(from("rest_v1", "2026-10-08")); len(got) != 2 {
+		t.Errorf("got %+v, want the old exam removed and the new one added", got)
+	}
+	if got := b.Advance(from("jsonrpc", "2026-10-08")); len(got) != 0 {
+		t.Errorf("next failure: got %+v, want no changes", got)
+	}
+}
+
+func TestExamAddedWhileTheEndpointIsDown(t *testing.T) {
+	from := func(source string, exams ...domain.Exam) *domain.Snapshot {
+		s := snap("2026-10-05", "2026-10-09")
+		s.Exams, s.Meta.TimetableBy, s.Meta.ExamsBy = exams, "rest_v1", source
+		return s
+	}
+	var b Baseline
+	b.Advance(from("api"))
+	b.Advance(from("timetable_fallback"))
+	if got := b.Advance(from("api", domain.Exam{ID: "1", Date: "2026-10-07", Name: "Test 1"})); len(got) != 1 {
+		t.Errorf("got %+v, want the exam added meanwhile", got)
+	}
+}
+
+func TestSnapshotFromTheCacheHasNoChanges(t *testing.T) {
+	s := snap("2026-10-05", "2026-10-09",
+		lesson("2026-10-07", "08:00", "PE", "AMB", "GYM1"), lesson("2026-10-07", "08:00", "PE", "BRO", "GYM2"))
+	var b Baseline
+	b.Advance(s)
+	if got := b.Advance(s); len(got) != 0 {
+		t.Errorf("got %+v, want no changes", got)
+	}
+}
