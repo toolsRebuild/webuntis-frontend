@@ -44,10 +44,12 @@ func NewErrorInfo(err error) *ErrorInfo {
 type cacheEntry struct {
 	snap *domain.Snapshot
 	at   time.Time
+	seq  int // of the call that loaded snap
 }
 
 type call struct {
 	done chan struct{}
+	seq  int // calls are numbered in the order they start
 	snap *domain.Snapshot
 	err  error
 }
@@ -66,7 +68,9 @@ type Service struct {
 	gen         int // bumped whenever the provider changes; stale results are dropped
 	cache       map[string]cacheEntry
 	inflight    map[string]*call
+	seq         int // number of the last call
 	overview    *domain.Snapshot
+	overviewSeq int // number of the call that loaded overview
 	lastRefresh time.Time
 	nextRefresh time.Time
 	lastErr     *ErrorInfo
@@ -105,7 +109,7 @@ func (s *Service) onSettings(doc settings.Document) {
 		s.prov = s.factory(cfg)
 		s.gen++
 		s.cache = map[string]cacheEntry{}
-		s.overview = nil
+		s.overview, s.overviewSeq = nil, 0
 		s.lastErr = nil
 	}
 	name := s.prov.Name()
@@ -153,24 +157,41 @@ func (s *Service) ttl() time.Duration {
 // Snapshot returns the data for a window, from the cache when possible.
 // Concurrent requests for the same window share one provider call.
 func (s *Service) Snapshot(ctx context.Context, q provider.Query) (*domain.Snapshot, error) {
+	snap, _, err := s.load(ctx, q)
+	return snap, err
+}
+
+// load is Snapshot that also returns the number of the call that loaded the
+// data.
+func (s *Service) load(ctx context.Context, q provider.Query) (*domain.Snapshot, int, error) {
 	key := q.From.Format("2006-01-02") + ".." + q.To.Format("2006-01-02")
+	freshKey := key + "|fresh"
 
 	s.mu.Lock()
 	if e, ok := s.cache[key]; ok && !q.Fresh && s.now().Sub(e.at) < s.ttl() {
 		s.mu.Unlock()
-		return e.snap, nil
+		return e.snap, e.seq, nil
 	}
-	if c, ok := s.inflight[key]; ok {
+	// A fresh call has the answer for everyone. One that is not fresh may be
+	// answered from the CLI's own cache, which a fresh request must not get.
+	flight := freshKey
+	c, ok := s.inflight[freshKey]
+	if !ok && !q.Fresh {
+		flight = key
+		c, ok = s.inflight[key]
+	}
+	if ok {
 		s.mu.Unlock()
 		select {
 		case <-c.done:
-			return c.snap, c.err
+			return c.snap, c.seq, c.err
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return nil, 0, ctx.Err()
 		}
 	}
-	c := &call{done: make(chan struct{})}
-	s.inflight[key] = c
+	s.seq++
+	c = &call{done: make(chan struct{}), seq: s.seq}
+	s.inflight[flight] = c
 	prov, gen := s.prov, s.gen
 	s.mu.Unlock()
 
@@ -182,13 +203,18 @@ func (s *Service) Snapshot(ctx context.Context, q provider.Query) (*domain.Snaps
 	c.snap, c.err = prov.Snapshot(context.WithoutCancel(ctx), q)
 
 	s.mu.Lock()
-	delete(s.inflight, key)
-	if c.err == nil && gen == s.gen {
-		s.cache[key] = cacheEntry{snap: c.snap, at: s.now()}
+	delete(s.inflight, flight)
+	if gen == s.gen {
+		if e, ok := s.cache[key]; ok && e.seq > c.seq {
+			// "Refresh now" overtook this call, so its answer is the newer one.
+			c.snap, c.seq, c.err = e.snap, e.seq, nil
+		} else if c.err == nil {
+			s.cache[key] = cacheEntry{snap: c.snap, at: s.now(), seq: c.seq}
+		}
 	}
 	s.mu.Unlock()
 	close(c.done)
-	return c.snap, c.err
+	return c.snap, c.seq, c.err
 }
 
 // OverviewQuery is the window used for the dashboard and list views.
@@ -217,7 +243,7 @@ func (s *Service) Refresh(ctx context.Context, fresh bool) (*domain.Snapshot, []
 	gen := s.gen
 	s.mu.Unlock()
 
-	snap, err := s.Overview(ctx, fresh)
+	snap, seq, err := s.load(ctx, s.OverviewQuery(fresh))
 
 	s.mu.Lock()
 	if gen != s.gen { // provider switched meanwhile; that switch triggers its own refresh
@@ -232,11 +258,16 @@ func (s *Service) Refresh(ctx context.Context, fresh bool) (*domain.Snapshot, []
 		s.bus.Publish(events.TypeError, info)
 		return nil, nil, err
 	}
+	if seq < s.overviewSeq { // another refresh already has newer data
+		snap = s.overview
+		s.mu.Unlock()
+		return snap, nil, nil
+	}
 	var diff []changes.Change
 	if s.cfg.DetectChanges && s.overview != nil && s.overview != snap {
 		diff = changes.Diff(s.overview, snap)
 	}
-	s.overview = snap
+	s.overview, s.overviewSeq = snap, seq
 	s.lastErr = nil
 	s.lastRefresh = s.now()
 	s.mu.Unlock()
