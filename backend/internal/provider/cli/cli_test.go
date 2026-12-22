@@ -119,6 +119,40 @@ func TestWho(t *testing.T) {
 	}
 }
 
+// slowRunner answers after a while, unless the time is up.
+type slowRunner struct{ takes time.Duration }
+
+func (r slowRunner) Run(ctx context.Context, _ string, _ []string) (Result, error) {
+	select {
+	case <-time.After(r.takes):
+		return Result{}, nil
+	case <-ctx.Done():
+		return Result{}, ctx.Err()
+	}
+}
+
+// The built-in untis does one call after the other. Waiting for the one before
+// must not use up the time of the next.
+func TestWaitingForTheBuiltinDoesNotCountAsTimeout(t *testing.T) {
+	p := New(Config{Timeout: 400 * time.Millisecond}, slowRunner{250 * time.Millisecond})
+	errs := make(chan error, 3)
+	for range cap(errs) {
+		go func() { _, err := p.Version(context.Background()); errs <- err }()
+	}
+	for range cap(errs) {
+		if err := <-errs; err != nil {
+			t.Errorf("got %v, want every call to have its own time", err)
+		}
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	p.turn <- struct{}{}
+	if _, err := p.Version(ctx); provider.KindOf(err) != provider.KindCancelled {
+		t.Errorf("got %v for a cancelled call that waits, want it to end", err)
+	}
+}
+
 func TestExecRunnerExitCode(t *testing.T) {
 	res, err := ExecRunner{}.Run(context.Background(), "sh", []string{"-c", "echo out; echo err >&2; exit 3"})
 	if err != nil {

@@ -191,6 +191,63 @@ func TestRefreshNowOvertakesTheBackgroundRefresh(t *testing.T) {
 	}
 }
 
+// Loading and storing the overview are two steps, and "Refresh now" can come in
+// between.
+func TestOlderAnswerIsStoredLate(t *testing.T) {
+	p := &countingProvider{name: "sample", room: "R1"}
+	svc, _ := setup(t, map[string]*countingProvider{"sample": p})
+	ctx := context.Background()
+	loaded, goOn := make(chan struct{}), make(chan struct{})
+	first := true
+	svc.now = func() time.Time {
+		// Refresh reads the clock again, without the lock, once the data is there
+		if p.calls.Load() == 1 && first && svc.mu.TryLock() {
+			done := len(svc.cache) == 1
+			svc.mu.Unlock()
+			if done {
+				first = false
+				close(loaded)
+				<-goOn
+			}
+		}
+		return time.Now()
+	}
+	background := make(chan *domain.Snapshot, 1)
+	go func() { snap, _, _ := svc.Refresh(ctx, false); background <- snap }()
+	<-loaded
+	p.mu.Lock()
+	p.room = "R2"
+	p.mu.Unlock()
+	if _, _, err := svc.Refresh(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	close(goOn)
+	if snap := <-background; snap.Lessons[0].Rooms[0].Short != "R2" {
+		t.Errorf("background refresh: got room %s, want the newer R2", snap.Lessons[0].Rooms[0].Short)
+	}
+	if _, diff, _ := svc.Refresh(ctx, false); len(diff) != 0 {
+		t.Errorf("next refresh: got %+v, want no changes", diff)
+	}
+}
+
+func TestRefreshAnswersWithTheNewProvider(t *testing.T) {
+	sample := &countingProvider{name: "sample", gate: make(chan struct{})}
+	cli := &countingProvider{name: "cli"}
+	svc, store := setup(t, map[string]*countingProvider{"sample": sample, "cli": cli})
+	done := make(chan *domain.Snapshot, 1)
+	go func() { snap, _, _ := svc.Refresh(context.Background(), false); done <- snap }()
+	for sample.calls.Load() < 1 {
+		time.Sleep(time.Millisecond)
+	}
+	if err := store.Patch(settings.Document{"backend": map[string]any{"provider": "cli"}}); err != nil {
+		t.Fatal(err)
+	}
+	close(sample.gate)
+	if snap := <-done; snap.Meta.Provider != "cli" {
+		t.Errorf("got data of %s, want cli", snap.Meta.Provider)
+	}
+}
+
 // The window can go back to one that is still cached and older than the
 // overview, for example when "Look ahead" is changed back and forth.
 func TestWindowChangedBack(t *testing.T) {
@@ -215,6 +272,40 @@ func TestWindowChangedBack(t *testing.T) {
 		if len(ch) == 0 {
 			t.Errorf("%d days: got no snapshot event", days)
 		}
+	}
+}
+
+// "Refresh now" may still run for a window that is no longer the current one.
+func TestLateAnswerForAnotherWindow(t *testing.T) {
+	p := &countingProvider{name: "sample", room: "R1"}
+	svc, store := setup(t, map[string]*countingProvider{"sample": p})
+	ahead := func(days int) {
+		t.Helper()
+		if err := store.Patch(settings.Document{"backend": map[string]any{"daysAhead": days}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	refresh := func(fresh bool) string {
+		snap, _, err := svc.Refresh(context.Background(), fresh)
+		if err != nil {
+			t.Error(err)
+			return ""
+		}
+		return snap.Meta.To
+	}
+	ahead(60)
+	want := refresh(false)
+	ahead(7)
+	p.delay = 100 * time.Millisecond
+	late := make(chan string, 1)
+	go func() { late <- refresh(true) }()
+	for p.calls.Load() < 2 {
+		time.Sleep(time.Millisecond)
+	}
+	ahead(60)
+	refresh(false) // from the cache
+	if got := <-late; got != want {
+		t.Errorf("late answer: got a window up to %s, want %s", got, want)
 	}
 }
 

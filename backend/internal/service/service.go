@@ -70,7 +70,8 @@ type Service struct {
 	inflight    map[string]*call
 	seq         int // number of the last call
 	overview    *domain.Snapshot
-	overviewSeq int // number of the call that loaded overview
+	overviewSeq int    // number of the call that loaded overview
+	overviewKey string // its window
 	lastRefresh time.Time
 	nextRefresh time.Time
 	lastErr     *ErrorInfo
@@ -110,7 +111,7 @@ func (s *Service) onSettings(doc settings.Document) {
 		s.gen++
 		s.cache = map[string]cacheEntry{}
 		s.inflight = map[string]*call{} // nobody may join a call of the old provider
-		s.overview, s.overviewSeq = nil, 0
+		s.overview, s.overviewSeq, s.overviewKey = nil, 0, ""
 		s.lastErr = nil
 	}
 	name := s.prov.Name()
@@ -156,7 +157,8 @@ func (s *Service) ttl() time.Duration {
 }
 
 // Snapshot returns the data for a window, from the cache when possible.
-// Concurrent requests for the same window share one provider call.
+// Concurrent requests for the same window share one provider call, but a
+// fresh one only shares that of another fresh one.
 func (s *Service) Snapshot(ctx context.Context, q provider.Query) (*domain.Snapshot, error) {
 	snap, _, err := s.load(ctx, q)
 	return snap, err
@@ -250,14 +252,16 @@ func (s *Service) Refresh(ctx context.Context, fresh bool) (*domain.Snapshot, []
 
 	q := s.OverviewQuery(fresh)
 	snap, seq, err := s.load(ctx, q)
-	moved := windowKey(q) != windowKey(s.OverviewQuery(fresh)) // the day or the settings changed
+	// Not the same when the day or the settings changed meanwhile.
+	key, current := windowKey(q), windowKey(s.OverviewQuery(fresh))
 
 	s.mu.Lock()
-	if gen != s.gen { // provider switched meanwhile; that switch triggers its own refresh
+	if gen != s.gen { // the provider was switched, and nobody wants the data of the old one
 		s.mu.Unlock()
-		return snap, nil, err
+		return s.Refresh(ctx, fresh)
 	}
-	if moved && seq < s.overviewSeq { // another refresh already has the new window
+	if s.overviewKey == current && (key != current || seq < s.overviewSeq) {
+		// another refresh already has the current window, or newer data for it
 		snap = s.overview
 		s.mu.Unlock()
 		return snap, nil, nil
@@ -274,7 +278,7 @@ func (s *Service) Refresh(ctx context.Context, fresh bool) (*domain.Snapshot, []
 	if s.cfg.DetectChanges && s.overview != nil && s.overview != snap {
 		diff = changes.Diff(s.overview, snap)
 	}
-	s.overview, s.overviewSeq = snap, seq
+	s.overview, s.overviewSeq, s.overviewKey = snap, seq, key
 	s.lastErr = nil
 	s.lastRefresh = s.now()
 	s.mu.Unlock()
