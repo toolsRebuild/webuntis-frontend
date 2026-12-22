@@ -30,7 +30,7 @@ function opt<T>(ctx: AppContext, key: string): T {
 
 /** The changes the user wants to hear about. */
 export function wanted(ctx: AppContext, changes: Change[], todayISO: string): Change[] {
-  return changes.filter(
+  return ctx.display.visibleChanges(changes).filter(
     (c) => opt<boolean>(ctx, `kinds.${c.kind}`) && !(opt<boolean>(ctx, "onlyUpcoming") && c.date && c.date < todayISO),
   );
 }

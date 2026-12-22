@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Display, autoColor, elementName } from "./display";
+import type { Change, ChangeKind } from "./api/types";
 import { testContext } from "@/test/ctx";
 import { lesson, snapshot } from "@/test/fixtures";
 import subjects from "@/modules/subjects";
@@ -49,6 +50,32 @@ describe("filters", () => {
     const d = await display({ subjects: { custom: { MATH: { hidden: true } } }, filters: { hideCancelled: true } });
     expect(subjectsOf(d.visibleLessons(lessons))).toEqual(["event"]);
     expect(d.visibleExams([{ id: "1", date: "", subjects: [{ short: "MATH" }], teachers: [], rooms: [] }])).toEqual([]);
+  });
+});
+
+describe("visibleChanges", () => {
+  const change = (kind: ChangeKind, ...subjects: string[]): Change => ({ kind, subjects: subjects.map((short) => ({ short, long: `${short} long` })) });
+  const changes = [change("cancelled", "MATH"), change("exam-added", "ENG"), change("room-change"), change("message-new")];
+  const kinds = async (settings: Record<string, unknown>) => (await display(settings)).visibleChanges(changes).map((c) => c.kind);
+
+  it("follow the hidden subjects and the filter like the lessons do", async () => {
+    expect(await kinds({})).toEqual(["cancelled", "exam-added", "room-change", "message-new"]);
+    expect(await kinds({ subjects: { custom: { MATH: { hidden: true } } } })).toEqual(["exam-added", "room-change", "message-new"]);
+    expect(await kinds({ filters: { mode: "except", subjects: ["math long"] } })).toEqual(["exam-added", "room-change", "message-new"]);
+    // "only" hides events, which have no subject, but messages never had one
+    expect(await kinds({ filters: { mode: "only", subjects: ["MATH"] } })).toEqual(["cancelled", "message-new"]);
+  });
+
+  it("leave out states that are hidden everywhere", async () => {
+    expect(await kinds({ filters: { hideCancelled: true } })).toEqual(["exam-added", "room-change", "message-new"]);
+    const d = await display({ filters: { hideRemoved: true } });
+    expect(d.visibleChanges([change("removed", "MATH"), change("cancelled", "MATH")]).map((c) => c.kind)).toEqual(["cancelled"]);
+  });
+
+  it("judge a replaced subject like the lesson itself", async () => {
+    const d = await display({ subjects: { custom: { REL: { hidden: true } } } });
+    const c: Change = { kind: "substitution", subjects: [{ short: "REL", status: "REMOVED" }, { short: "MATH" }] };
+    expect(d.visibleChanges([c])).toEqual([c]);
   });
 });
 

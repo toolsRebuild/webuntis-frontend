@@ -1,4 +1,4 @@
-import type { Element, Exam, Homework, Lesson } from "./api/types";
+import type { Change, ChangeKind, Element, Exam, Homework, Lesson } from "./api/types";
 import type { SettingsStore } from "./settings";
 
 /**
@@ -112,6 +112,16 @@ export class Display {
 
   visibleHomework(items: Homework[]): Homework[] {
     return items.filter((h) => this.keep(h.subjects));
+  }
+
+  /** Changes in what the user wants to see. Messages have no subject to filter by. */
+  visibleChanges(changes: Change[]): Change[] {
+    const hidden: Partial<Record<ChangeKind, string>> = { cancelled: "filters.hideCancelled", removed: "filters.hideRemoved" };
+    return changes.filter((c) => {
+      const setting = hidden[c.kind];
+      if (setting && this.settings.get<boolean>(setting, false)) return false;
+      return c.kind === "message-new" || this.keep(c.subjects ?? []);
+    });
   }
 
   /**

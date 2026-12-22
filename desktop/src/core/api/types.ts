@@ -158,6 +158,8 @@ export interface Change {
   subject?: string;
   detail?: string;
   ref?: string;
+  /** With the long names, for the filters. Missing when there are none. */
+  subjects?: Element[];
 }
 
 export type ErrorKind =

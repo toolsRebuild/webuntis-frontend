@@ -59,6 +59,28 @@ func TestLessonChanges(t *testing.T) {
 	}
 }
 
+// The frontend filters by the subjects, which Subject alone does not allow: a
+// filter can name a subject by its long name.
+func TestChangesCarryTheirSubjects(t *testing.T) {
+	subjects := []domain.Element{{Short: "MATH", Long: "Mathematics"}}
+	l := lesson("2026-10-05", "08:00", "MATH", "AMB", "R101")
+	l.Subjects = subjects
+	full := snap("2026-10-05", "2026-10-09", l)
+	full.Exams = []domain.Exam{{ID: "e", Date: "2026-10-06", Subjects: subjects}}
+	full.Homework = []domain.Homework{{ID: "h", Date: "2026-10-06", Subjects: subjects}}
+	empty := snap("2026-10-05", "2026-10-09")
+
+	got := append(Diff(empty, full), Diff(full, empty)...)
+	if len(got) != 5 {
+		t.Fatalf("changes = %+v, want 5", got)
+	}
+	for _, c := range got {
+		if len(c.Subjects) != 1 || c.Subjects[0] != subjects[0] {
+			t.Errorf("%s: got subjects %+v, want %+v", c.Kind, c.Subjects, subjects)
+		}
+	}
+}
+
 func TestOnlyOverlappingDaysCompare(t *testing.T) {
 	old := snap("2026-10-05", "2026-10-06", lesson("2026-10-05", "08:00", "MATH", "AMB", "R101"))
 	cur := snap("2026-10-06", "2026-10-07", lesson("2026-10-07", "08:00", "ENG", "BRO", "R101"))
