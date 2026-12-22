@@ -3,6 +3,7 @@ import type { AppContext } from "@/core/app";
 import { h, replace } from "@/core/dom";
 import { icon } from "@/core/icons";
 import type { Scope } from "@/core/reactive";
+import { saveNow } from "@/core/save-on-close";
 import { openDialog } from "@/ui/dialog";
 
 /**
@@ -127,6 +128,7 @@ export function showOutcome(ctx: AppContext, st: UpdateStatus): Promise<void> {
         restart.disabled = true;
         restart.textContent = t("Restarting…");
         try {
+          await saveNow(ctx.settings); // the restart ends the backend as well
           await ctx.update.restart();
         } catch (err) {
           restart.disabled = false;

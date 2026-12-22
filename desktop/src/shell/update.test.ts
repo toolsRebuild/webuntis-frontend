@@ -111,12 +111,14 @@ describe("update button", () => {
   it("restarts through the update service", async () => {
     const { ctx, btn, push } = await mount();
     const restart = vi.spyOn(ctx.update, "restart").mockResolvedValue();
+    ctx.settings.set("a", 1);
     push(available({ state: "done", result: { action: "replace", restart: "server" }, kind: "web" }));
     btn.click();
     const go = [...dialogs()[0].querySelectorAll<HTMLButtonElement>(".dialog-actions .btn")].find((b) => b.textContent === "Restart now")!;
     go.click();
     await settle();
     expect(restart).toHaveBeenCalledTimes(1);
+    expect(ctx.api.patchSettings).toHaveBeenCalledWith({ a: 1 }); // the restart ends the backend
   });
 
   it("reports a restart that did not work and lets the user try again", async () => {
