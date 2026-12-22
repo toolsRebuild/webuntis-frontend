@@ -158,8 +158,16 @@ func TestEvictedWindowIsNotReplacedByAnOlderAnswer(t *testing.T) {
 	p.mu.Lock()
 	p.room, p.gate = "R2", nil
 	p.mu.Unlock()
-	if _, _, err := svc.Refresh(ctx, true); err != nil { // "Refresh now"
-		t.Fatal(err)
+	refreshed := make(chan error, 1)
+	go func() { _, _, err := svc.Refresh(ctx, true); refreshed <- err }() // "Refresh now"
+	select {
+	case err := <-refreshed:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		close(gate)
+		t.Fatal("refresh now waits for the background refresh, want its own call")
 	}
 	late.Store(true)
 	week := start.AddDate(0, 0, 7)
@@ -169,6 +177,44 @@ func TestEvictedWindowIsNotReplacedByAnOlderAnswer(t *testing.T) {
 	close(gate)
 	if room := (<-done).Lessons[0].Rooms[0].Short; room != "R2" {
 		t.Errorf("got room %s, want the newer R2", room)
+	}
+}
+
+// The same when browsing would push the window out.
+func TestBrowsingKeepsAWindowThatIsStillLoading(t *testing.T) {
+	gate := make(chan struct{})
+	p := &countingProvider{name: "sample", room: "R1", gate: gate}
+	svc, _ := setup(t, map[string]*countingProvider{"sample": p})
+	start := time.Now()
+	load := func(i int, fresh bool) *domain.Snapshot {
+		from := start.AddDate(0, 0, 7*i)
+		snap, err := svc.Snapshot(context.Background(), provider.Query{From: from, To: from.AddDate(0, 0, 6), Fresh: fresh})
+		if err != nil {
+			t.Error(err)
+			return nil
+		}
+		return snap
+	}
+	done := make(chan *domain.Snapshot, 1)
+	go func() { done <- load(0, false) }()
+	for p.calls.Load() < 1 {
+		time.Sleep(time.Millisecond)
+	}
+	p.mu.Lock()
+	p.room, p.gate = "R2", nil
+	p.mu.Unlock()
+	load(0, true)
+	for i := range maxCachedWindows + 1 {
+		load(i+1, false)
+	}
+	close(gate)
+	if snap := <-done; snap == nil || snap.Lessons[0].Rooms[0].Short != "R2" {
+		t.Errorf("got %+v, want the newer R2", snap)
+	}
+	svc.mu.Lock()
+	defer svc.mu.Unlock()
+	if n := len(svc.cache); n > maxCachedWindows+1 {
+		t.Errorf("got %d windows, want at most %d and the overview", n, maxCachedWindows)
 	}
 }
 

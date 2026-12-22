@@ -236,8 +236,8 @@ func (s *Service) loadOnce(ctx context.Context, q provider.Query) (*domain.Snaps
 		} else if c.err == nil {
 			now := s.now()
 			s.cache[key] = cacheEntry{snap: c.snap, at: now, used: now, seq: c.seq}
-			s.evict()
 		}
+		s.evict()
 	}
 	s.mu.Unlock()
 	close(c.done)
