@@ -4,6 +4,7 @@ import (
 	"context"
 	"io/fs"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -120,21 +121,21 @@ func TestWhoArgs(t *testing.T) {
 		name string
 		cfg  Config
 		code string
-		want string
+		want []string
 	}{
-		{"plain", Config{}, "TCH1", "--who=TCH1"},
-		{"extra arguments", Config{ExtraArgs: []string{"--no-headless"}}, "TCH1", "--who=TCH1 --no-headless"},
+		{"plain", Config{}, "TCH1", []string{"--who=TCH1"}},
+		{"extra arguments", Config{ExtraArgs: []string{"--only", "MATH ENG"}}, "TCH1", []string{"--who=TCH1", "--only", "MATH ENG"}},
 		{"all options", Config{ConfigPath: "c.json", EnvPath: ".env", Transport: "http", MaxAge: "10m", Offline: true, ExtraArgs: []string{"--no-headless"}},
-			"TCH1", "--config c.json --env .env --transport http --who=TCH1 --offline --no-headless"},
-		{"code like an option", Config{}, "-x", "--who=-x"},
+			"TCH1", []string{"--config", "c.json", "--env", ".env", "--transport", "http", "--who=TCH1", "--offline", "--no-headless"}},
+		{"code like an option", Config{}, "-x", []string{"--who=-x"}},
 	}
 	for _, c := range cases {
 		r := &fakeRunner{}
 		if _, err := New(c.cfg, r).Who(context.Background(), c.code); err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}
-		if got := strings.Join(r.calls[0], " "); got != c.want {
-			t.Errorf("%s:\n got %s\nwant %s", c.name, got, c.want)
+		if got := r.calls[0]; !slices.Equal(got, c.want) {
+			t.Errorf("%s:\n got %q\nwant %q", c.name, got, c.want)
 		}
 	}
 }
