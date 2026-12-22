@@ -119,6 +119,59 @@ func TestCancelledCallerDoesNotFailJoinedRequests(t *testing.T) {
 	}
 }
 
+func TestCacheHitKeepsTheLifetime(t *testing.T) {
+	p := &countingProvider{name: "sample", room: "R1"}
+	svc, _ := setup(t, map[string]*countingProvider{"sample": p})
+	clock := time.Now()
+	svc.now = func() time.Time { return clock }
+	for range 3 {
+		if _, err := svc.Overview(context.Background(), false); err != nil {
+			t.Fatal(err)
+		}
+		clock = clock.Add(svc.ttl() / 2)
+	}
+	if n := p.calls.Load(); n != 2 {
+		t.Errorf("provider called %d times, want 2", n)
+	}
+}
+
+// A background refresh that takes longer than the lifetime of the cache must
+// still notice that "Refresh now" was faster.
+func TestEvictedWindowIsNotReplacedByAnOlderAnswer(t *testing.T) {
+	gate := make(chan struct{})
+	p := &countingProvider{name: "sample", room: "R1", gate: gate}
+	svc, _ := setup(t, map[string]*countingProvider{"sample": p})
+	var late atomic.Bool
+	start := time.Now()
+	svc.now = func() time.Time {
+		if late.Load() {
+			return start.Add(svc.ttl())
+		}
+		return start
+	}
+	ctx := context.Background()
+	done := make(chan *domain.Snapshot, 1)
+	go func() { snap, _ := svc.Overview(ctx, false); done <- snap }() // the slow background refresh
+	for p.calls.Load() < 1 {
+		time.Sleep(time.Millisecond)
+	}
+	p.mu.Lock()
+	p.room, p.gate = "R2", nil
+	p.mu.Unlock()
+	if _, _, err := svc.Refresh(ctx, true); err != nil { // "Refresh now"
+		t.Fatal(err)
+	}
+	late.Store(true)
+	week := start.AddDate(0, 0, 7)
+	if _, err := svc.Snapshot(ctx, provider.Query{From: week, To: week}); err != nil { // evicts what has expired
+		t.Fatal(err)
+	}
+	close(gate)
+	if room := (<-done).Lessons[0].Rooms[0].Short; room != "R2" {
+		t.Errorf("got room %s, want the newer R2", room)
+	}
+}
+
 func TestCacheIsBounded(t *testing.T) {
 	p := &countingProvider{name: "sample", room: "R1"}
 	svc, _ := setup(t, map[string]*countingProvider{"sample": p})

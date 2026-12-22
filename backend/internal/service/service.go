@@ -248,7 +248,7 @@ func windowKey(q provider.Query) string {
 	return q.From.Format("2006-01-02") + ".." + q.To.Format("2006-01-02")
 }
 
-// evict drops the expired windows, which Snapshot never serves, and then the
+// evict drops the expired windows, which are never served again, and then the
 // least recently used ones beyond maxCachedWindows. The overview stays: it is
 // the most expensive window to load, and browsing must not push it out. The
 // caller holds s.mu.
@@ -258,6 +258,8 @@ func (s *Service) evict() {
 	var browsed []string
 	for key, e := range s.cache {
 		switch {
+		case s.inflight[key] != nil:
+			// loadOnce may still have to see that this answer is the newer one.
 		case now.Sub(e.at) >= ttl:
 			delete(s.cache, key)
 		case key != overview:
