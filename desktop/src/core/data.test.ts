@@ -208,6 +208,41 @@ describe("DataService", () => {
     expect(data.overview.get()?.meta.provider).toBe("refreshed");
   });
 
+  it.each(["answer", "failure"])("shows the %s of a fresh load that a cached answer has overtaken", async (kind) => {
+    const { overview, calls } = controlledOverview();
+    const { data } = setup({ overview });
+    const retry = data.loadOverview(true); // asks WebUntis, which takes a while
+    const event = data.loadOverview(); // answered from untisd's cache
+    calls[1].resolve(from("cached"));
+    await event;
+    if (kind === "answer") calls[0].resolve(from("fresh"));
+    else calls[0].reject(new ApiError("unreachable", "timeout", 502));
+    await retry;
+    expect([data.overview.get()?.meta.provider, data.error.get()?.message]).toEqual(kind === "answer" ? ["fresh", undefined] : ["cached", "timeout"]);
+  });
+
+  it("shows why the refresh button failed, unless a newer answer is there", async () => {
+    const failed = deferred<never>();
+    const refresh = vi.fn().mockRejectedValueOnce(new ApiError("login", "bad password", 403)).mockReturnValueOnce(failed.promise);
+    const { data } = setup({ refresh });
+    await expect(data.refresh()).rejects.toThrow("bad password");
+    expect(data.error.get()?.message).toBe("bad password");
+
+    const old = data.refresh();
+    await data.loadOverview(true);
+    failed.reject(new ApiError("unreachable", "timeout", 502));
+    await expect(old).rejects.toThrow("timeout");
+    expect(data.error.get()).toBeNull();
+  });
+
+  it("asks again for a window that could not be loaded", async () => {
+    const snapshotFn = vi.fn().mockRejectedValueOnce(new ApiError("unreachable", "timeout", 502)).mockResolvedValue(snapshot());
+    const { data } = setup({ snapshot: snapshotFn });
+    await expect(data.window("2026-10-05", "2026-10-11")).rejects.toThrow("timeout");
+    await data.window("2026-10-05", "2026-10-11");
+    expect(snapshotFn).toHaveBeenCalledTimes(2);
+  });
+
   it("does not let an older failure hide a newer success", async () => {
     const { overview, calls } = controlledOverview();
     const { data } = setup({ overview });

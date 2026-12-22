@@ -42,9 +42,12 @@ export class DataService {
   private readonly revisionSig = new Signal(0);
   // Loads of the overview can overlap (an event, the refresh button) and be
   // answered in any order. They are numbered as they start, so that an older
-  // answer never replaces a newer one.
+  // answer never replaces a newer one. A fresh one comes from WebUntis and only
+  // counts as older than other fresh ones: untisd answers the rest from its
+  // cache at once, however late they start.
   private started = 0;
   private shown = 0;
+  private shownFresh = 0;
   private running = 0;
 
   constructor(
@@ -94,8 +97,8 @@ export class DataService {
             break;
           case "provider":
             this.invalidate();
-            // Answers still on their way come from the old provider.
-            this.shown = ++this.started;
+            // Answers still on their way can come from the old provider.
+            this.shown = this.shownFresh = ++this.started;
             this.overviewSig.set(null);
             void this.loadStatus();
             break;
@@ -140,9 +143,10 @@ export class DataService {
   }
 
   /** Whether to show the answer to load n: not if a newer one is shown. */
-  private claim(n: number): boolean {
-    if (n < this.shown) return false;
-    this.shown = n;
+  private claim(n: number, fresh: boolean): boolean {
+    if (n < (fresh ? this.shownFresh : this.shown)) return false;
+    this.shown = Math.max(this.shown, n);
+    if (fresh) this.shownFresh = n;
     return true;
   }
 
@@ -150,11 +154,11 @@ export class DataService {
     const n = this.begin();
     try {
       const snap = await this.api.overview(fresh);
-      if (!this.claim(n)) return;
+      if (!this.claim(n, fresh)) return;
       this.overviewSig.set(snap);
       this.errorSig.set(null);
     } catch (err) {
-      if (this.claim(n)) this.errorSig.set(toErrorInfo(err));
+      if (this.claim(n, fresh)) this.errorSig.set(toErrorInfo(err));
     } finally {
       this.end();
     }
@@ -166,14 +170,14 @@ export class DataService {
     try {
       const res = await this.api.refresh();
       this.invalidate();
-      if (this.claim(n)) {
+      if (this.claim(n, true)) {
         this.overviewSig.set(res.snapshot);
         this.errorSig.set(null);
       }
       void this.loadStatus();
       return res.changes;
     } catch (err) {
-      if (this.claim(n)) this.errorSig.set(toErrorInfo(err));
+      if (this.claim(n, true)) this.errorSig.set(toErrorInfo(err));
       throw err;
     } finally {
       this.end();
