@@ -330,6 +330,32 @@ describe("SettingsStore", () => {
     vi.useRealTimers();
   });
 
+  it("keeps the newest of two reloads", async () => {
+    const answers: ((doc: object) => void)[] = [];
+    const { api } = fakeApi({});
+    vi.mocked(api.getSettings).mockImplementation(() => new Promise((resolve) => answers.push(resolve as (doc: object) => void)));
+    const s = new SettingsStore(api);
+    const both = [s.reload(), s.reload()];
+    answers[1]({ list: ["1", "2"] });
+    answers[0]({ list: ["1"] });
+    await Promise.all(both);
+    expect(s.get("list")).toEqual(["1", "2"]);
+  });
+
+  it("sends what is waiting before everything is replaced or reset", async () => {
+    const { api } = fakeApi({});
+    const calls: string[] = [];
+    vi.mocked(api.patchSettings).mockImplementation(async () => (calls.push("patch"), {}));
+    api.replaceSettings = vi.fn(async (doc) => (calls.push("replace"), doc));
+    api.resetSettings = vi.fn(async () => (calls.push("reset"), {}));
+    const s = new SettingsStore(api);
+    s.set("a", 1);
+    await s.replace({ b: 1 });
+    s.set("a", 2);
+    await s.resetAll();
+    expect(calls).toEqual(["patch", "replace", "patch", "reset"]);
+  });
+
   it("does not reload again after every save", async () => {
     const { api } = fakeApi({});
     const s = new SettingsStore(api);

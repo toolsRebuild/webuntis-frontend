@@ -20,8 +20,14 @@ export interface Connection {
   version?: string;
 }
 
-/** Browsers refuse a larger body for a request that outlives its page. */
+/** Browsers refuse more than this for all requests together that outlive their
+ * page. Only the size of a single one is checked here. */
 const maxKeepalive = 64 * 1024;
+
+/** How long the desktop app waits before it connects again, in ms: first only
+ * until the shell knows that untisd is gone, then like an EventSource. */
+const reconnectFirst = 200;
+const reconnectNext = 3_000;
 
 /** An error answered by the backend (or a failed request). */
 export class ApiError extends Error implements ErrorInfo {
@@ -59,7 +65,7 @@ export async function discoverConnection(): Promise<Connection> {
 
 /** Typed client for the untisd HTTP API. */
 export class ApiClient {
-  constructor(private readonly conn: Connection) {}
+  constructor(private conn: Connection) {}
 
   /** With survive, the browser finishes the request even if the page is
    * closed right after it. */
@@ -167,33 +173,62 @@ export class ApiClient {
     return this.request("POST", "/api/setup/login", account);
   }
 
-  /** Subscribes to the backend's server-sent events. Returns a function
-   * that closes the stream. EventSource reconnects on its own. */
   /**
    * Streams backend events. since is the id of the last change event this
    * page saw (on an earlier visit); the backend first sends the change
-   * events published after it. On a reconnect EventSource sends the newest
-   * id itself (Last-Event-ID).
+   * events published after it. Returns a function that closes the stream.
+   *
+   * A lost connection comes back on its own. In a browser EventSource sees to
+   * that. The desktop shell starts a crashed untisd at a new address, so there
+   * the page asks for it, which waits until that untisd is ready.
    */
   events(onEvent: (ev: BackendEvent) => void, onState?: (connected: boolean) => void, since?: string): () => void {
-    let url = `${this.conn.baseUrl}/api/events?token=${encodeURIComponent(this.conn.token)}`;
-    if (since) url += `&since=${encodeURIComponent(since)}`;
-    const source = new EventSource(url);
     const types: BackendEvent["type"][] = ["snapshot", "changes", "error", "settings", "provider", "update"];
-    for (const t of types) {
-      source.addEventListener(t, (msg) => {
-        try {
-          const m = msg as MessageEvent<string>;
-          const ev = JSON.parse(m.data) as BackendEvent;
-          if (t === "changes" && m.lastEventId) ev.id = m.lastEventId;
-          onEvent(ev);
-        } catch {
-          /* ignore malformed events */
-        }
-      });
-    }
-    source.onopen = () => onState?.(true);
-    source.onerror = () => onState?.(false);
-    return () => source.close();
+    let source: EventSource;
+    let stopped = false;
+    let wait = reconnectFirst;
+    const open = () => {
+      let url = `${this.conn.baseUrl}/api/events?token=${encodeURIComponent(this.conn.token)}`;
+      if (since) url += `&since=${encodeURIComponent(since)}`;
+      source = new EventSource(url);
+      for (const t of types) {
+        source.addEventListener(t, (m: MessageEvent<string>) => {
+          since = m.lastEventId || since; // a new EventSource does not know it
+          try {
+            const ev = JSON.parse(m.data) as BackendEvent;
+            if (t === "changes" && m.lastEventId) ev.id = m.lastEventId;
+            onEvent(ev);
+          } catch {
+            /* ignore malformed events */
+          }
+        });
+      }
+      source.onopen = () => {
+        wait = reconnectFirst;
+        onState?.(true);
+      };
+      source.onerror = () => {
+        onState?.(false);
+        if ("__TAURI_INTERNALS__" in window) void openAgain();
+      };
+    };
+    const openAgain = async () => {
+      source.close();
+      await new Promise((resolve) => setTimeout(resolve, wait));
+      wait = reconnectNext;
+      if (stopped) return;
+      try {
+        this.conn = await discoverConnection();
+      } catch {
+        location.reload(); // the shell gave up: the start screen says why
+        return;
+      }
+      if (!stopped) open();
+    };
+    open();
+    return () => {
+      stopped = true;
+      source.close();
+    };
   }
 }

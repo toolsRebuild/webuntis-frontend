@@ -38,9 +38,14 @@ export async function createApp(api: ApiClient, modules: ModuleDef[]): Promise<A
   // The views show a change before it is saved, so tell when that fails, for
   // as long as it does.
   let warning: number | undefined;
+  let last = "";
   settings.failing.subscribe((reason) => {
     if (reason !== null) {
-      // The reason can differ a little each time. That is no new message.
+      // With a full disk each attempt names another temporary file. That is no
+      // news, and screen readers would read it out again.
+      const same = reason.replace(/\d+/g, "") === last.replace(/\d+/g, "");
+      if (warning !== undefined && !same) ctx.toasts.update(warning, reason);
+      last = reason;
       warning ??= ctx.toasts.show("warning", ctx.i18n.t("Settings could not be saved, trying again"), reason, 0);
       return;
     }
@@ -50,6 +55,7 @@ export async function createApp(api: ApiClient, modules: ModuleDef[]): Promise<A
   settings.onRefused = (reason) => ctx.toasts.show("error", ctx.i18n.t("A settings change was rejected and not saved"), reason);
   ctx.data.connected.subscribe((connected) => {
     if (!connected) return;
+    void ctx.update.load(); // again after a crash: a new untisd knows nothing of a running download
     settings.flush().catch(() => undefined);
     settings.reload().catch(() => undefined); // another window may have changed something meanwhile
   });

@@ -36,6 +36,27 @@ describe("DataService", () => {
     expect(data.connected.get()).toBe(true);
   });
 
+  it("loads everything again when the backend is back", async () => {
+    let state: (connected: boolean) => void = () => {};
+    const { api, data } = setup({ events: vi.fn((_: unknown, fn: typeof state) => ((state = fn), () => {})) });
+    data.start();
+    state(true);
+    await tick();
+    expect(api.overview).toHaveBeenCalledTimes(1);
+
+    vi.mocked(api.refresh).mockRejectedValueOnce(new ApiError("network", "backend not reachable"));
+    state(false);
+    await expect(data.refresh()).rejects.toThrow();
+    const rev = data.revision.get();
+    state(false); // the browser tries again and again
+    state(true);
+    await tick();
+    expect(api.overview).toHaveBeenCalledTimes(2);
+    expect(data.error.get()).toBeNull();
+    expect(data.revision.get()).toBe(rev + 1);
+    expect(api.status).toHaveBeenCalledTimes(2);
+  });
+
   it("caches windows until the next snapshot event", async () => {
     const { api, data, emit } = setup();
     data.start();

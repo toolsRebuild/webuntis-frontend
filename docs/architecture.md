@@ -90,9 +90,16 @@ cmd/untisd ──▶ api ──▶ service ──▶ provider ──┬──▶
 
 On start `untisd` prints `{"port", "token", "version"}` as its first
 line. The Tauri shell reads it and passes it to the frontend
-(`backend_info` command). `-dev` fixes port 47800 for browser development
-and prints a link with the token; `-watch-stdin` stops the backend when
-the shell's pipe closes, which is also how the shell stops it on exit.
+(`backend_info` command). When `untisd` crashes, the shell starts it again,
+always with a new address and token, because any other program could listen at
+the old one. The page asks for them when it loses the connection
+(`ApiClient.events`) and goes on without being loaded again. After more than
+five crashes in five minutes the shell gives up, and the start screen shows a
+Retry button (`retry_backend` command).
+
+`-dev` fixes port 47800 for browser development and prints a link with the
+token; `-watch-stdin` stops the backend when the shell's pipe closes, which
+is also how the shell stops it on exit.
 
 Whoever has the token can change `backend.cli.binary` and thereby run any
 program as the user, and every user of the machine can connect to
@@ -282,7 +289,8 @@ has stale entries.
 - **TypeScript** (Vitest + jsdom): pure logic, every module's view and
   widgets against a real `createApp()` context with a fake API, the
   settings controls, the theme engine and the translation coverage.
-- **Rust**: the handshake parser of the desktop shell.
+- **Rust**: the handshake parser of the desktop shell and when it starts a
+  crashed `untisd` again.
 
 All test data is made up and no test talks to a real WebUntis: the
 built-in `untis` is tested against a fake school search.

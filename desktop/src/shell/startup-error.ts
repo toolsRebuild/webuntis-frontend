@@ -12,6 +12,16 @@ export function startupError(err: unknown): HTMLElement {
     h("strong", null, locked ? "This page is not linked to untisd" : "Could not reach the untis backend"),
     h("div", { class: "muted small" }, locked ? "Only the link that untisd opens can show your data. Open the address it printed in the terminal, or start it again." : err instanceof Error ? err.message : String(err)),
     locked ? null : h("div", { class: "muted small" }, "In a browser, start it with: cd backend && go run ./cmd/untisd -dev"),
-    h("button", { class: "btn", onclick: () => location.reload() }, "Retry"),
+    h("button", { class: "btn", onclick: () => void retry() }, "Retry"),
   );
+}
+
+/** The desktop shell has given untisd up when it reports an error, so it has
+ * to start it again first. */
+async function retry(): Promise<void> {
+  if ("__TAURI_INTERNALS__" in window) {
+    const { invoke } = await import("@tauri-apps/api/core");
+    await invoke("retry_backend");
+  }
+  location.reload();
 }

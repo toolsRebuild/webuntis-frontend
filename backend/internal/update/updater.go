@@ -136,9 +136,12 @@ func New(cfg Config) *Updater {
 	if cfg.Interval <= 0 {
 		cfg.Interval = 24 * time.Hour
 	}
+	// Pages that outlive this process (it crashed, or was updated) compare the
+	// numbers of both, so they must not start from 0 again.
+	seq := uint64(time.Now().UnixMilli()) * 1000
 	u := &Updater{cfg: cfg, kick: make(chan struct{}, 1), client: newClient(cfg.HTTP, cfg.Source, cfg.Version)}
 	u.current, u.ok = ParseVersion(cfg.Version)
-	u.st = Status{Current: cfg.Version, Supported: u.ok, State: StateIdle}
+	u.st = Status{Current: cfg.Version, Supported: u.ok, State: StateIdle, Seq: seq}
 	u.enabled = cfg.Enabled()
 	return u
 }
