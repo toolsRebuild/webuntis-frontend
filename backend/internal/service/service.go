@@ -109,6 +109,7 @@ func (s *Service) onSettings(doc settings.Document) {
 		s.prov = s.factory(cfg)
 		s.gen++
 		s.cache = map[string]cacheEntry{}
+		s.inflight = map[string]*call{} // nobody may join a call of the old provider
 		s.overview, s.overviewSeq = nil, 0
 		s.lastErr = nil
 	}
@@ -203,8 +204,8 @@ func (s *Service) load(ctx context.Context, q provider.Query) (*domain.Snapshot,
 	c.snap, c.err = prov.Snapshot(context.WithoutCancel(ctx), q)
 
 	s.mu.Lock()
-	delete(s.inflight, flight)
 	if gen == s.gen {
+		delete(s.inflight, flight)
 		if e, ok := s.cache[key]; ok && e.seq > c.seq {
 			// "Refresh now" overtook this call, so its answer is the newer one.
 			c.snap, c.seq, c.err = e.snap, e.seq, nil

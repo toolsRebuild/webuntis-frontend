@@ -273,6 +273,45 @@ func TestRefreshErrorIsReported(t *testing.T) {
 	}
 }
 
+func TestRequestDoesNotJoinACallOfTheOldProvider(t *testing.T) {
+	sample := &countingProvider{name: "sample", gate: make(chan struct{})}
+	cli := &countingProvider{name: "cli", gate: make(chan struct{})}
+	svc, store := setup(t, map[string]*countingProvider{"sample": sample, "cli": cli})
+	overview := func(to chan *domain.Snapshot) {
+		snap, _ := svc.Overview(context.Background(), false)
+		to <- snap
+	}
+	old, first, second := make(chan *domain.Snapshot, 1), make(chan *domain.Snapshot, 1), make(chan *domain.Snapshot, 1)
+	go overview(old)
+	for sample.calls.Load() < 1 {
+		time.Sleep(time.Millisecond)
+	}
+	if err := store.Patch(settings.Document{"backend": map[string]any{"provider": "cli"}}); err != nil {
+		t.Fatal(err)
+	}
+	go overview(first)
+	for deadline := time.Now().Add(5 * time.Second); cli.calls.Load() < 1; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			close(sample.gate)
+			t.Fatal("the request waits for the old provider, want a call of the new one")
+		}
+	}
+	// the end of the old call must not hide the new one from later requests
+	close(sample.gate)
+	<-old
+	go overview(second)
+	time.Sleep(20 * time.Millisecond) // it cannot be seen waiting; too short only makes the test pass
+	close(cli.gate)
+	for _, c := range []chan *domain.Snapshot{first, second} {
+		if snap := <-c; snap.Meta.Provider != "cli" {
+			t.Errorf("got data of %s, want cli", snap.Meta.Provider)
+		}
+	}
+	if n := cli.calls.Load(); n != 1 {
+		t.Errorf("cli called %d times, want 1", n)
+	}
+}
+
 func TestSwitchingProviderClearsCache(t *testing.T) {
 	sample := &countingProvider{name: "sample", room: "R1"}
 	cli := &countingProvider{name: "cli", room: "R9"}
