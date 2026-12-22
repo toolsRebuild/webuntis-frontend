@@ -244,11 +244,15 @@ func firstShort(e []domain.Element) string {
 }
 
 // lessonID makes up an ID for a lesson without one. It hashes what was planned
-// and not who or what replaces it, so a substitution does not change it.
+// and not who or what replaces it, so a substitution does not change it as long
+// as WebUntis marks the substitute.
 func lessonID(l *domain.Lesson) string {
 	parts := []string{l.Date, l.Start, l.End}
 	for _, group := range [][]domain.Element{l.Subjects, l.Classes, l.Teachers} {
 		for _, e := range group {
+			if e.Status == "ADDED" && e.Replaces == "" {
+				continue // the one it stands in for is listed as well, as REMOVED
+			}
 			parts = append(parts, cmp.Or(e.Replaces, e.Short))
 		}
 	}

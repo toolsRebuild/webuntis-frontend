@@ -153,8 +153,15 @@ func TestSubstitutionKeepsTheLessonID(t *testing.T) {
 		return out
 	}
 	planned := ids(`{"short":"AMB"}`, `{"short":"BRO"}`)
-	covered := ids(`{"short":"BRO","replaces":"AMB"}`, `{"short":"BRO"}`)
-	if !slices.Equal(planned, covered) || planned[0] == planned[1] {
-		t.Errorf("got IDs %v, want the planned ones %v", covered, planned)
+	if planned[0] == planned[1] {
+		t.Errorf("got the same ID %s for both groups", planned[0])
+	}
+	for _, sub := range []string{
+		`{"short":"BRO","replaces":"AMB"}`,
+		`{"short":"AMB","status":"REMOVED"},{"short":"BRO","status":"ADDED"}`,
+	} {
+		if got := ids(sub, `{"short":"BRO"}`); !slices.Equal(got, planned) {
+			t.Errorf("%s: got IDs %v, want the planned ones %v", sub, got, planned)
+		}
 	}
 }
