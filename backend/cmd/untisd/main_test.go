@@ -265,6 +265,7 @@ func TestWebEditionLinkReachesTheListener(t *testing.T) {
 			}
 			defer func() { stdin.Close(); _ = cmd.Wait() }()
 
+			defer time.AfterFunc(10*time.Second, func() { stdin.Close() }).Stop() // ends untisd, and with it the loop
 			link, out := "", ""
 			for lines := bufio.NewScanner(stderr); link == "" && lines.Scan(); {
 				out += lines.Text() + "\n"

@@ -12,6 +12,7 @@ func TestWebBase(t *testing.T) {
 	for want, ip := range map[string]net.IP{
 		"http://127.0.0.2:8080/": net.IPv4(127, 0, 0, 2),
 		"http://[::1]:8080/":     net.IPv6loopback,
+		"http://127.0.0.1:8080/": net.IPv4(10, 0, 0, 5),
 	} {
 		if got := webBase(&net.TCPAddr{IP: ip, Port: 8080}); got != want {
 			t.Errorf("got %s, want %s", got, want)

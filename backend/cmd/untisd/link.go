@@ -10,7 +10,14 @@ import (
 )
 
 // webBase is the address of the web edition when untisd listens on addr.
-func webBase(addr net.Addr) string { return "http://" + addr.String() + "/" }
+func webBase(addr net.Addr) string {
+	// loopbackOnly has checked the address, but the system may listen on another
+	// one instead (a FreeBSD jail does). LoopbackHostOnly refuses its name.
+	if a, ok := addr.(*net.TCPAddr); ok && !a.IP.IsLoopback() {
+		return fmt.Sprintf("http://127.0.0.1:%d/", a.Port)
+	}
+	return "http://" + addr.String() + "/"
+}
 
 // pageLink is the address of the interface at base with the API token.
 // Browsers do not send the part after # to the server.
