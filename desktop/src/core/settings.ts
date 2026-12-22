@@ -4,7 +4,7 @@ import { Signal, type ReadSignal, type Unsubscribe } from "./reactive";
 
 /** Dot separated, e.g. "ui.theme.accent". A list of keys is taken as it is,
  * for keys that can contain a dot themselves, such as subject codes. */
-export type Path = string | readonly string[];
+type Path = string | readonly string[];
 
 const keysOf = (path: Path): readonly string[] => (typeof path === "string" ? path.split(".") : path);
 

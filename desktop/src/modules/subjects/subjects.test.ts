@@ -7,6 +7,16 @@ import subjects from "./index";
 import { subjectEditor, toHex } from "./editor";
 
 describe("subject editor", () => {
+  it("takes an override with only empty fields as empty", async () => {
+    const snap = snapshot({ lessons: [lesson("2026-10-05", "08:00", "08:50", "D.LK")] });
+    const ctx = await testContext(snap, [subjects], { subjects: { custom: { "D.LK": { name: "German", emoji: "", hidden: false } } } });
+    await ctx.data.loadOverview();
+    const name = subjectEditor(ctx, new Scope()).querySelector<HTMLInputElement>("input.input")!;
+    name.value = "";
+    name.dispatchEvent(new Event("change"));
+    expect(ctx.settings.get("subjects.custom")).toEqual({});
+  });
+
   it("shows the stored emoji and hide, and nothing after a reset", async () => {
     const snap = snapshot({ lessons: [lesson("2026-10-05", "08:00", "08:50", "D.LK")] });
     const ctx = await testContext(snap, [subjects], { subjects: { custom: { "D.LK": { name: "German", emoji: "x", hidden: true } } } });
