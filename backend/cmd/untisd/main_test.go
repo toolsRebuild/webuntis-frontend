@@ -265,9 +265,13 @@ func TestWebEditionLinkReachesTheListener(t *testing.T) {
 			}
 			defer func() { stdin.Close(); _ = cmd.Wait() }()
 
-			link := ""
+			link, out := "", ""
 			for lines := bufio.NewScanner(stderr); link == "" && lines.Scan(); {
+				out += lines.Text() + "\n"
 				_, link, _ = strings.Cut(lines.Text(), "web interface at ")
+			}
+			if link == "" {
+				t.Fatalf("untisd printed no link:\n%s", out)
 			}
 			go func() { _, _ = io.Copy(io.Discard, stderr) }() // ends with the process
 			res, err := http.Get(link)
