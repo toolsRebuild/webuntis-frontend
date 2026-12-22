@@ -229,6 +229,49 @@ func TestWebEdition(t *testing.T) {
 	}
 }
 
+// TestWebEditionLinkReachesTheListener: -addr accepts every loopback address,
+// and the printed link has to lead to the one untisd listens on.
+func TestWebEditionLinkReachesTheListener(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds a binary")
+	}
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "untisd")
+	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("build: %v\n%s", err, out)
+	}
+	for _, addr := range []string{"127.0.0.1:0", "127.0.0.2:0", "[::1]:0", "localhost:0"} {
+		t.Run(addr, func(t *testing.T) {
+			ln, err := net.Listen("tcp", addr)
+			if err != nil {
+				t.Skip("not available on this machine:", err)
+			}
+			ln.Close()
+			cmd := exec.Command(bin, "-web", "-no-browser", "-watch-stdin", "-addr", addr, "-settings", filepath.Join(dir, "settings.json"))
+			stdin, _ := cmd.StdinPipe()
+			stderr, _ := cmd.StderrPipe()
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			defer func() { stdin.Close(); _ = cmd.Wait() }()
+
+			link := ""
+			for lines := bufio.NewScanner(stderr); link == "" && lines.Scan(); {
+				_, link, _ = strings.Cut(lines.Text(), "web interface at ")
+			}
+			go func() { _, _ = io.Copy(io.Discard, stderr) }() // ends with the process
+			res, err := http.Get(link)
+			if err != nil {
+				t.Fatalf("got no page at %q: %v", link, err)
+			}
+			res.Body.Close()
+			if res.StatusCode != http.StatusOK {
+				t.Errorf("%s: got status %d, want 200", link, res.StatusCode)
+			}
+		})
+	}
+}
+
 // TestDevHasNoFixedToken: -dev listens on a known port, so a known token
 // would let every user of the machine in.
 func TestDevHasNoFixedToken(t *testing.T) {
