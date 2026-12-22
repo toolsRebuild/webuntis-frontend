@@ -152,6 +152,9 @@ func (s *Setup) exec(ctx context.Context, args []string, stdin []byte) (Result, 
 		if errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist) {
 			return res, &provider.Error{Kind: provider.KindConfig, Msg: "untis CLI not found (" + s.binary + ")", Err: err}
 		}
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return res, &provider.Error{Kind: provider.KindCancelled, Msg: "the call of untis init was cancelled", Err: err}
+		}
 		if ctx.Err() != nil {
 			return res, &provider.Error{Kind: provider.KindCancelled, Msg: "untis init did not answer in time", Err: err}
 		}

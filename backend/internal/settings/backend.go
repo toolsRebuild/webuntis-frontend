@@ -67,6 +67,14 @@ func (s *Store) Backend() Backend {
 	return BackendFrom(s.Get())
 }
 
+// The largest values the backend works with, the same as in the settings page.
+// A typing error in the file must not make every refresh load years of data.
+const (
+	maxRefreshMinutes = 24 * 60
+	maxDaysBack       = 366
+	maxDaysAhead      = 366
+)
+
 // BackendFrom extracts the backend settings of a document.
 func BackendFrom(doc Document) Backend {
 	b := DefaultBackend()
@@ -79,15 +87,9 @@ func BackendFrom(doc Document) Backend {
 	if b.Provider != "cli" {
 		b.Provider = "sample"
 	}
-	if b.RefreshMinutes < 0 {
-		b.RefreshMinutes = 0
-	}
-	if b.DaysBack < 0 {
-		b.DaysBack = 0
-	}
-	if b.DaysAhead < 1 {
-		b.DaysAhead = 1
-	}
+	b.RefreshMinutes = min(max(b.RefreshMinutes, 0), maxRefreshMinutes)
+	b.DaysBack = min(max(b.DaysBack, 0), maxDaysBack)
+	b.DaysAhead = min(max(b.DaysAhead, 1), maxDaysAhead)
 	if b.CLI.TimeoutSec <= 0 {
 		b.CLI.TimeoutSec = 120
 	}
