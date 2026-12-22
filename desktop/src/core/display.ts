@@ -57,7 +57,7 @@ export class Display {
   /** Field by field, so that a wrong value in the file does not cost the
    * other settings of the subject or those of the others. */
   override(code: string): SubjectOverride {
-    const o = this.settings.get<Record<string, Record<string, unknown> | null>>("subjects.custom", {})[code];
+    const o = this.settings.get<Record<string, unknown> | null>(["subjects", "custom", code]);
     const text = (v: unknown) => (typeof v === "string" ? v : undefined);
     return { name: text(o?.name), color: text(o?.color), emoji: text(o?.emoji), hidden: o?.hidden === true };
   }

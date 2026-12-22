@@ -39,6 +39,13 @@ describe("overrides", () => {
     expect(["ENG", "GEO", "HIST"].map((short) => d.subjectName({ short }))).toEqual(["ENG", "GEO", "History"]);
     expect(d.override("HIST").hidden).toBe(true);
   });
+
+  it("find a code by its whole name", async () => {
+    const d = await display({ subjects: { custom: { "D.LK": { name: "German" } } } });
+    expect(d.subjectName({ short: "D.LK" })).toBe("German");
+    expect(d.subjectName({ short: "D" })).toBe("D");
+    expect(d.subjectName({ short: "constructor" })).toBe("constructor"); // every object has one
+  });
 });
 
 describe("filters", () => {

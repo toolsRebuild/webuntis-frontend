@@ -83,6 +83,9 @@ describe("summary", () => {
     const a = { $version: 1, ui: { theme: { mode: "system", accent: ACCENT } } };
     expect(countChanges(a, { ui: { theme: { accent: ACCENT } } }, defaultOf)).toBe(0);
     expect(countChanges(a, { ui: { theme: { mode: "dark" } } }, defaultOf)).toBe(2);
+    expect(countChanges({ s: { D: { LK: 1 } } }, { s: { "D.LK": 1 } }, defaultOf)).toBe(2);
+    expect(countChanges({ s: { "a.b": { c: 1 } } }, { s: { "a.b.c": 1 } }, defaultOf)).toBe(2);
+    expect(countChanges({ s: { "a\\": { b: 1 } } }, { s: { "a.b": 1 } }, defaultOf)).toBe(2);
   });
 
   it("shows values in full and spells out invisible characters", () => {

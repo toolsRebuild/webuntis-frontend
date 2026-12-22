@@ -7,10 +7,13 @@ import type { Scope } from "@/core/reactive";
 /** One row per subject found in the data: rename, colour, emoji, hide. */
 export function subjectEditor(ctx: AppContext, scope: Scope): HTMLElement {
   const table = h("div", { class: "subject-editor" });
-  const update = (code: string, patch: Partial<SubjectOverride>) => {
-    const next: SubjectOverride = { ...ctx.display.override(code), ...patch };
-    for (const k of Object.keys(next) as (keyof SubjectOverride)[]) if (next[k] === "" || next[k] === false || next[k] === undefined) delete next[k];
-    ctx.settings.set(`subjects.custom.${code}`, Object.keys(next).length ? next : null);
+  // The code is a key of its own: codes such as "D.LK" contain dots.
+  const path = (code: string) => ["subjects", "custom", code];
+  const reset = (code: string) => ctx.settings.set(path(code), null);
+  const update = <K extends keyof SubjectOverride>(code: string, field: K, value: SubjectOverride[K]) => {
+    // Set field by field: the backend merges, so a field left out would stay.
+    ctx.settings.set([...path(code), field], value || null);
+    if (!Object.values(ctx.display.override(code)).some(Boolean)) reset(code);
   };
 
   let structure = "";
@@ -27,15 +30,15 @@ export function subjectEditor(ctx: AppContext, scope: Scope): HTMLElement {
       subjects.map((s) => {
         const o = ctx.display.override(s.short);
         const name = h("input", { type: "text", class: "input", placeholder: s.long ?? s.short, value: o.name ?? "", attrs: { "aria-label": `Name for ${s.short}` } });
-        name.addEventListener("change", () => update(s.short, { name: name.value.trim() }));
+        name.addEventListener("change", () => update(s.short, "name", name.value.trim()));
         const color = h("input", { type: "color", class: "color", value: o.color ?? toHex(autoColor(s.short)), attrs: { "aria-label": `Colour for ${s.short}` } });
-        color.addEventListener("input", () => update(s.short, { color: color.value }));
+        color.addEventListener("input", () => update(s.short, "color", color.value));
         const emoji = h("input", { type: "text", class: "input emoji", maxLength: 4, placeholder: "🙂", value: o.emoji ?? "", attrs: { "aria-label": `Emoji for ${s.short}` } });
-        emoji.addEventListener("change", () => update(s.short, { emoji: emoji.value.trim() }));
+        emoji.addEventListener("change", () => update(s.short, "emoji", emoji.value.trim()));
         const hidden = h("input", { type: "checkbox", class: "switch", checked: !!o.hidden, title: "Hide everywhere", attrs: { "aria-label": `Hide ${s.short}` } });
-        hidden.addEventListener("change", () => update(s.short, { hidden: hidden.checked }));
-        const reset = h("button", { type: "button", class: "icon-btn", title: "Reset this subject", onclick: () => { ctx.settings.set(`subjects.custom.${s.short}`, null); structure = ""; render(); } }, icon("undo", 14));
-        return h("div", { class: "subject-row", dataset: { code: s.short } }, h("div", null, h("strong", null, s.short), h("div", { class: "muted small" }, s.long ?? "")), name, color, emoji, h("label", { class: "row-inline small muted" }, hidden, "hide"), reset);
+        hidden.addEventListener("change", () => update(s.short, "hidden", hidden.checked));
+        const undo = h("button", { type: "button", class: "icon-btn", title: "Reset this subject", onclick: () => { reset(s.short); structure = ""; render(); } }, icon("undo", 14));
+        return h("div", { class: "subject-row", dataset: { code: s.short } }, h("div", null, h("strong", null, s.short), h("div", { class: "muted small" }, s.long ?? "")), name, color, emoji, h("label", { class: "row-inline small muted" }, hidden, "hide"), undo);
       }),
     );
   };
