@@ -79,6 +79,11 @@ export class Keymap<T> {
     this.buffer = [];
   }
 
+  /** Forgets the strokes of a sequence that is not finished. */
+  reset(): void {
+    this.buffer = [];
+  }
+
   feed(stroke: string, now = Date.now()): MatchResult<T> {
     if (!stroke) return { kind: "none" };
     if (now - this.last > this.timeoutMs) this.buffer = [];

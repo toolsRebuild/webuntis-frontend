@@ -28,6 +28,21 @@ describe("ApiClient", () => {
     expect(init.body).toBe('{"ui":{"theme":"dark"}}');
   });
 
+  it("lets a settings patch outlive the page where the browser allows it", async () => {
+    const fetch = mockFetch(200, {});
+    const keepalive = async (c: ApiClient, patch: Record<string, unknown>) => {
+      await c.patchSettings(patch);
+      return (fetch.mock.lastCall as unknown as [string, RequestInit])[1].keepalive;
+    };
+    const web = new ApiClient({ baseUrl: location.origin, token: "tok" });
+    expect(await keepalive(web, { a: 1 })).toBe(true);
+    expect(await keepalive(web, { a: "ü".repeat(40_000) })).toBe(false); // 80 kB
+    // the desktop app waits instead, see saveOnClose
+    expect(await keepalive(client, { a: 1 })).toBe(false);
+    await web.getSettings();
+    expect((fetch.mock.lastCall as unknown as [string, RequestInit])[1].keepalive).toBe(false);
+  });
+
   it("streams events from the id it saw last and passes on the change ids", () => {
     const sources: { url: string; listeners: Record<string, (m: MessageEvent<string>) => void> }[] = [];
     vi.stubGlobal(

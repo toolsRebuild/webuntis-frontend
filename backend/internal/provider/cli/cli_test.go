@@ -140,6 +140,57 @@ func TestWhoArgs(t *testing.T) {
 	}
 }
 
+// slowRunner answers after a while, unless the time is up.
+type slowRunner struct{ takes time.Duration }
+
+func (r slowRunner) RunInput(ctx context.Context, name string, args []string, _ []byte) (Result, error) {
+	return r.Run(ctx, name, args)
+}
+
+func (r slowRunner) Run(ctx context.Context, _ string, _ []string) (Result, error) {
+	select {
+	case <-time.After(r.takes):
+		return Result{Stdout: []byte("[]")}, nil
+	case <-ctx.Done():
+		return Result{}, ctx.Err()
+	}
+}
+
+// The built-in untis does one call after the other. Waiting for the one before
+// must not use up the time of the next.
+func TestWaitingForTheBuiltinDoesNotCountAsTimeout(t *testing.T) {
+	cfg := Config{Timeout: 400 * time.Millisecond}
+	errs := make(chan error, 4)
+	for range cap(errs) - 1 { // a changed setting makes a new provider
+		go func() {
+			_, err := New(cfg, slowRunner{250 * time.Millisecond}).Version(context.Background())
+			errs <- err
+		}()
+	}
+	go func() {
+		_, err := NewSetup(cfg, slowRunner{250 * time.Millisecond}).Schools(context.Background(), "Muster Schule")
+		errs <- err
+	}()
+	for range cap(errs) {
+		if err := <-errs; err != nil {
+			t.Errorf("got %v, want every call to have its own time", err)
+		}
+	}
+
+	builtinTurn <- struct{}{}
+	defer func() { <-builtinTurn }()
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	late, cancel := context.WithTimeout(context.Background(), 0)
+	defer cancel()
+	for want, ctx := range map[string]context.Context{"was cancelled": cancelled, "still running": late} {
+		_, err := New(cfg, slowRunner{}).Version(ctx)
+		if provider.KindOf(err) != provider.KindCancelled || !strings.Contains(err.Error(), want) {
+			t.Errorf("got %v for a call that waits, want %q", err, want)
+		}
+	}
+}
+
 func TestExecRunnerExitCode(t *testing.T) {
 	res, err := ExecRunner{}.Run(context.Background(), "sh", []string{"-c", "echo out; echo err >&2; exit 3"})
 	if err != nil {

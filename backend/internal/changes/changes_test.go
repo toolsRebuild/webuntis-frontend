@@ -1,6 +1,8 @@
 package changes
 
 import (
+	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/seesee010/webuntis-frontend/backend/internal/domain"
@@ -210,5 +212,141 @@ func TestExamsHomeworkMessages(t *testing.T) {
 	}
 	if Diff(nil, cur) != nil {
 		t.Error("diff against nothing must be empty")
+	}
+}
+
+// Parallel groups share date, start and subject. Only the group that changes
+// may be reported, whatever the order of the lessons.
+func TestParallelLessonsWithTheSameSubject(t *testing.T) {
+	group := func(class, teacher, room string) domain.Lesson {
+		l := lesson("2026-10-05", "08:00", "PE", teacher, room)
+		l.Classes = []domain.Element{{Short: class}}
+		l.ID = class + "-" + teacher // made up from both, like a grid lesson's
+		return l
+	}
+	cancelled := func(l domain.Lesson) domain.Lesson {
+		l.Cancelled = true
+		return l
+	}
+	twoClasses := []domain.Lesson{group("1A", "AMB", "GYM1"), group("1B", "BRO", "GYM2")}
+	oneClass := []domain.Lesson{group("3A", "AMB", "GYM1"), group("3A", "BRO", "GYM2")}
+	for _, c := range []struct {
+		name     string
+		old, cur []domain.Lesson
+		want     []Change
+	}{
+		{"unchanged", twoClasses, twoClasses, nil},
+		{"cancelled", twoClasses, []domain.Lesson{twoClasses[0], cancelled(twoClasses[1])},
+			[]Change{{Kind: Cancelled, Ref: "1B-BRO"}}},
+		{"substituted", twoClasses, []domain.Lesson{twoClasses[0], group("1B", "IVE", "GYM2")},
+			[]Change{{Kind: Substitution, Detail: "BRO → IVE", Ref: "1B-IVE"}}},
+		{"room change", twoClasses, []domain.Lesson{twoClasses[0], group("1B", "BRO", "AULA")},
+			[]Change{{Kind: RoomChange, Detail: "GYM2 → AULA", Ref: "1B-BRO"}}},
+		{"dropped", twoClasses, twoClasses[:1],
+			[]Change{{Kind: LessonDropped, Ref: "1B-BRO"}}},
+		{"added", twoClasses, append([]domain.Lesson{group("1C", "CAS", "GYM3")}, twoClasses...),
+			[]Change{{Kind: LessonAdded, Ref: "1C-CAS"}}},
+		{"one class, room change", oneClass, []domain.Lesson{oneClass[0], group("3A", "BRO", "AULA")},
+			[]Change{{Kind: RoomChange, Detail: "GYM2 → AULA", Ref: "3A-BRO"}}},
+		// both lessons then have BRO's ID, class and teacher
+		{"one class, covered by the other teacher", oneClass, []domain.Lesson{group("3A", "BRO", "GYM1"), oneClass[1]},
+			[]Change{{Kind: Substitution, Detail: "AMB → BRO", Ref: "3A-BRO"}}},
+	} {
+		for i := range c.want {
+			c.want[i].Date, c.want[i].Start, c.want[i].Subject = "2026-10-05", "08:00", "PE"
+		}
+		reversed := slices.Clone(c.cur)
+		slices.Reverse(reversed)
+		for order, cur := range map[string][]domain.Lesson{"in order": c.cur, "reversed": reversed} {
+			if got := Diff(snap("2026-10-05", "2026-10-09", c.old...), snap("2026-10-05", "2026-10-09", cur...)); !reflect.DeepEqual(got, c.want) {
+				t.Errorf("%s, %s: got %+v, want %+v", c.name, order, got, c.want)
+			}
+		}
+	}
+}
+
+// Without anything else in common, the ID and then the classes tell which group
+// is which.
+func TestPairingUsesIDAndClasses(t *testing.T) {
+	pe := func(id, class, teacher, room string) domain.Lesson {
+		l := lesson("2026-10-05", "08:00", "PE", teacher, room)
+		l.ID, l.Classes = id, []domain.Element{{Short: class}}
+		return l
+	}
+	for _, c := range []struct {
+		name     string
+		old, cur []domain.Lesson
+		want     []string
+	}{
+		{"ID", []domain.Lesson{pe("1", "3A", "AMB", "GYM1"), pe("2", "3A", "BRO", "GYM2")},
+			[]domain.Lesson{pe("1", "3A", "BRO", "GYM2"), pe("2", "3A", "AMB", "GYM1")}, []string{"AMB → BRO", "BRO → AMB"}},
+		{"classes", []domain.Lesson{pe("a", "1A", "AMB", "GYM1"), pe("b", "1B", "BRO", "GYM2")},
+			[]domain.Lesson{pe("c", "1B", "IVE", "GYM3"), pe("d", "1A", "JON", "GYM4")}, []string{"BRO → IVE", "AMB → JON"}},
+		{"teachers", []domain.Lesson{pe("a", "3A", "AMB", "GYM1"), pe("b", "3A", "BRO", "GYM2")},
+			[]domain.Lesson{pe("c", "3A", "BRO", "GYM1"), pe("d", "3A", "AMB", "GYM2")}, []string{"GYM2 → GYM1", "GYM1 → GYM2"}},
+	} {
+		var got []string
+		for _, ch := range Diff(snap("2026-10-05", "2026-10-09", c.old...), snap("2026-10-05", "2026-10-09", c.cur...)) {
+			got = append(got, ch.Detail)
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// The lesson that replaces a cancelled one can look more like the old lesson
+// than the cancelled one does, whose teacher is struck out.
+func TestCancelledNextToItsReplacement(t *testing.T) {
+	pe := func(room string, teacher domain.Element) domain.Lesson {
+		l := lesson("2026-10-05", "08:00", "PE", "", room)
+		l.ID, l.Teachers = "planned", []domain.Element{teacher}
+		return l
+	}
+	old := pe("GYM1", domain.Element{Short: "AMB"})
+	gone := pe("GYM1", domain.Element{Short: "AMB", Status: "REMOVED"})
+	gone.Cancelled = true
+	for name, extra := range map[string]domain.Lesson{
+		"other teacher": pe("GYM1", domain.Element{Short: "BRO", Status: "ADDED", Replaces: "AMB"}),
+		"other room":    pe("GYM2", domain.Element{Short: "AMB"}),
+	} {
+		for _, cur := range [][]domain.Lesson{{gone, extra}, {extra, gone}} {
+			var got []string
+			for _, c := range Diff(snap("2026-10-05", "2026-10-09", old), snap("2026-10-05", "2026-10-09", cur...)) {
+				got = append(got, c.Kind)
+			}
+			if !slices.Contains(got, Cancelled) {
+				t.Errorf("%s: got %v, want %s among them", name, got, Cancelled)
+			}
+		}
+	}
+}
+
+func TestEachLessonIsPairedOnce(t *testing.T) {
+	pe := func(id, class, teacher, room string) domain.Lesson {
+		l := lesson("2026-10-05", "08:00", "PE", teacher, room)
+		l.ID, l.Classes = id, []domain.Element{{Short: class}}
+		return l
+	}
+	a, b := pe("1", "3A", "AMB", "GYM1"), pe("2", "3A", "BRO", "GYM2")
+	moved := pe("3", "3B", "AMB", "GYM1") // only the class of the first group changed
+	if got := Diff(snap("2026-10-05", "2026-10-09", a, b), snap("2026-10-05", "2026-10-09", moved, b)); len(got) != 0 {
+		t.Errorf("got %+v, want no changes", got)
+	}
+}
+
+func TestDroppedLessonsKeepTheirOrder(t *testing.T) {
+	var lessons []domain.Lesson
+	for _, subj := range []string{"RK", "ETH", "EV", "ISL"} {
+		lessons = append(lessons, lesson("2026-10-05", "08:00", subj, "AMB", "R101"))
+	}
+	for range 20 {
+		var got []string
+		for _, c := range Diff(snap("2026-10-05", "2026-10-09", lessons...), snap("2026-10-05", "2026-10-09")) {
+			got = append(got, c.Subject)
+		}
+		if want := []string{"RK", "ETH", "EV", "ISL"}; !slices.Equal(got, want) {
+			t.Fatalf("got %v, want %v", got, want)
+		}
 	}
 }

@@ -144,6 +144,13 @@ func (p *Provider) Version(ctx context.Context) (string, error) {
 }
 
 func (p *Provider) exec(ctx context.Context, args []string) (Result, error) {
+	if p.cfg.Binary == "" {
+		done, err := waitForBuiltin(ctx)
+		if err != nil {
+			return Result{}, err
+		}
+		defer done()
+	}
 	ctx, cancel := context.WithTimeout(ctx, p.cfg.Timeout)
 	defer cancel()
 
