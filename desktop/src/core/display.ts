@@ -65,8 +65,12 @@ export class Display {
     return this.settings.get<NameMode>(`ui.names.${kind}`, "short");
   }
 
+  /** Field by field, so that a wrong value in the file does not cost the
+   * other settings of the subject or those of the others. */
   override(code: string): SubjectOverride {
-    return this.settings.get<Record<string, SubjectOverride>>("subjects.custom", {})[code] ?? {};
+    const o = this.settings.get<Record<string, unknown> | null>(["subjects", "custom", code]);
+    const text = (v: unknown) => (typeof v === "string" ? v : undefined);
+    return { name: text(o?.name), color: text(o?.color), emoji: text(o?.emoji), hidden: o?.hidden === true };
   }
 
   /** One subject element, with the user's name override applied. */

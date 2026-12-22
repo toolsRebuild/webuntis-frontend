@@ -288,6 +288,7 @@ export const de: Dictionary = {
   "{n} setting changes. Settings the file does not contain go back to their default.": "{n} Einstellung ändert sich. Einstellungen, die in der Datei fehlen, werden auf den Standard zurückgesetzt.",
   "{n} settings change. Settings the file does not contain go back to their default.": "{n} Einstellungen ändern sich. Einstellungen, die in der Datei fehlen, werden auf den Standard zurückgesetzt.",
   "Your data source, notification history and done and read marks are not taken from the file.": "Deine Datenquelle, dein Benachrichtigungsverlauf und deine Erledigt- und Gelesen-Markierungen werden nicht aus der Datei übernommen.",
+  "These go back to their default, because their value in the file does not fit: {settings}": "Diese werden auf den Standard zurückgesetzt, weil ihr Wert in der Datei nicht passt: {settings}",
   "The file also wants to change these. They can run programs on this computer or change what the app shows. Only tick what you want and trust.": "Die Datei will auch Folgendes ändern. Damit lassen sich Programme auf diesem Computer ausführen oder die Anzeige der App verändern. Wähle nur aus, was du willst und wem du vertraust.",
   "(empty)": "(leer)",
   "Export": "Exportieren",

@@ -28,6 +28,15 @@ function opt<T>(ctx: AppContext, key: string): T {
   return ctx.settings.get<T>(`notifications.${key}`);
 }
 
+/** The stored history. Its settings have no schema that checks the entries. */
+function logged(ctx: AppContext): Logged[] {
+  return ctx.settings.get<(Partial<Logged> | null)[]>(HISTORY, []).filter((x): x is Logged => {
+    const c = x?.change;
+    const texts: unknown[] = [c?.subject, c?.date, c?.start, c?.detail];
+    return changeKinds.some((k) => k.kind === c?.kind) && texts.every((v) => v == null || typeof v === "string");
+  });
+}
+
 /** The changes the user wants to hear about. */
 export function wanted(ctx: AppContext, changes: Change[], todayISO: string): Change[] {
   return ctx.display.visibleChanges(changes).filter(
@@ -44,8 +53,8 @@ export async function announce(ctx: AppContext, changes: Change[], now = new Dat
   if (!list.length) return;
 
   // What only the filters need would just make the settings file longer.
-  const logged = list.map(({ end, subjects, cancelled, removed, ...change }) => ({ at: now.toISOString(), change }));
-  const history = [...logged, ...ctx.settings.get<Logged[]>(HISTORY, [])];
+  const entries = list.map(({ end, subjects, cancelled, removed, ...change }) => ({ at: now.toISOString(), change }));
+  const history = [...entries, ...logged(ctx)];
   ctx.settings.set(HISTORY, history.slice(0, opt<number>(ctx, "historySize")));
 
   const max = opt<number>(ctx, "maxSeparate");
@@ -98,7 +107,7 @@ export default defineModule({
       enabledByDefault: false,
       render: (ctx, scope) =>
         live(ctx, scope, () => {
-          const items = ctx.settings.get<Logged[]>(HISTORY, []).slice(0, 6);
+          const items = logged(ctx).slice(0, 6);
           if (!items.length) return h("div", { class: "muted" }, ctx.i18n.t("No changes noticed yet."));
           return items.map(({ change }) => {
             const d = describe(ctx.i18n, change, subjectName(ctx));

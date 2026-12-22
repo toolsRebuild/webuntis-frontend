@@ -2,6 +2,7 @@ package settings
 
 import (
 	"encoding/json"
+	"slices"
 	"time"
 )
 
@@ -91,10 +92,28 @@ func BackendFrom(doc Document) Backend {
 	if b.CLI.TimeoutSec <= 0 {
 		b.CLI.TimeoutSec = 120
 	}
-	if b.CLI.ExtraArgs == nil {
+	// The settings page shows the default for values that do not fit, so use it.
+	if !slices.Contains([]string{"auto", "http", "browser"}, b.CLI.Transport) {
+		b.CLI.Transport = "auto"
+	}
+	if b.CLI.ExtraArgs == nil || !onlyTexts(doc) {
 		b.CLI.ExtraArgs = []string{}
 	}
 	return b
+}
+
+// onlyTexts reports whether the extra arguments are all texts. Decoding leaves
+// an empty one for anything else.
+func onlyTexts(doc Document) bool {
+	var raw struct { // decoded like Backend, which takes names in any case
+		CLI struct {
+			ExtraArgs []any `json:"extraArgs"`
+		} `json:"cli"`
+	}
+	if data, err := json.Marshal(doc["backend"]); err == nil {
+		_ = json.Unmarshal(data, &raw)
+	}
+	return !slices.ContainsFunc(raw.CLI.ExtraArgs, func(v any) bool { _, ok := v.(string); return !ok })
 }
 
 // UpdateCheck reports whether the app may ask for newer releases on its
