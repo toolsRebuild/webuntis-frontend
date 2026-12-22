@@ -19,6 +19,13 @@ func snap(from, to string, ls ...domain.Lesson) *domain.Snapshot {
 	return &domain.Snapshot{Meta: domain.Meta{From: from, To: to}, Lessons: ls}
 }
 
+// Diff lists the changes between two snapshots.
+func Diff(old, cur *domain.Snapshot) []Change {
+	var b Baseline
+	b.Advance(old)
+	return b.Advance(cur)
+}
+
 func kinds(cs []Change) map[string]Change {
 	m := map[string]Change{}
 	for _, c := range cs {
@@ -208,7 +215,64 @@ func TestExamsHomeworkMessages(t *testing.T) {
 			t.Errorf("missing %s in %+v", k, got)
 		}
 	}
-	if Diff(nil, cur) != nil {
-		t.Error("diff against nothing must be empty")
+	if got := new(Baseline).Advance(cur); len(got) != 0 {
+		t.Errorf("diff against nothing must be empty, got %+v", got)
 	}
+}
+
+// A section untis could not load is empty, which is not a change.
+func TestFailedSectionsAreNotCompared(t *testing.T) {
+	full := func(from, to string) *domain.Snapshot {
+		s := snap(from, to, lesson("2026-10-07", "08:00", "MATH", "AMB", "R101"))
+		s.Exams = []domain.Exam{{ID: "e1", Date: "2026-10-08", Name: "Test"}}
+		s.Homework = []domain.Homework{{ID: "h1", Date: "2026-10-06"}}
+		s.Messages = []domain.Message{{ID: "m1"}}
+		return s
+	}
+	failed := func(from, to string) *domain.Snapshot {
+		s := snap(from, to)
+		s.Errors = map[string]string{"timetable": "503", "exams": "503", "homework": "503", "messages": "503"}
+		return s
+	}
+
+	t.Run("after a good refresh", func(t *testing.T) {
+		var b Baseline
+		b.Advance(full("2026-10-05", "2026-10-09"))
+		if got := b.Advance(failed("2026-10-05", "2026-10-09")); len(got) != 0 {
+			t.Errorf("failure: got %+v, want no changes", got)
+		}
+		back := full("2026-10-05", "2026-10-09")
+		back.Lessons[0].Cancelled = true
+		if got := b.Advance(back); len(got) != 1 || got[0].Kind != Cancelled {
+			t.Errorf("recovery: got %+v, want only the lesson cancelled meanwhile", got)
+		}
+	})
+	t.Run("on the first refresh", func(t *testing.T) {
+		var b Baseline
+		b.Advance(failed("2026-10-05", "2026-10-09"))
+		if got := b.Advance(full("2026-10-05", "2026-10-09")); len(got) != 0 {
+			t.Errorf("recovery: got %+v, want no changes", got)
+		}
+	})
+	t.Run("while the window moves", func(t *testing.T) {
+		// 10-10 came into view during the failure, so it was never seen
+		var b Baseline
+		b.Advance(full("2026-10-05", "2026-10-09"))
+		b.Advance(failed("2026-10-06", "2026-10-10"))
+		back := full("2026-10-06", "2026-10-10")
+		back.Lessons = append(back.Lessons, lesson("2026-10-10", "08:00", "ENG", "BRO", "R101"))
+		if got := b.Advance(back); len(got) != 0 {
+			t.Errorf("recovery: got %+v, want no changes", got)
+		}
+	})
+	t.Run("next to a healthy section", func(t *testing.T) {
+		var b Baseline
+		b.Advance(full("2026-10-05", "2026-10-09"))
+		cur := full("2026-10-05", "2026-10-09")
+		cur.Lessons, cur.Errors = nil, map[string]string{"timetable": "503"}
+		cur.Messages = append(cur.Messages, domain.Message{ID: "m2"})
+		if got := b.Advance(cur); len(got) != 1 || got[0].Ref != "m2" {
+			t.Errorf("got %+v, want only the new message", got)
+		}
+	})
 }

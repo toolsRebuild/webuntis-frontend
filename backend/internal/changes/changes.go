@@ -34,19 +34,33 @@ type Change struct {
 	Ref     string `json:"ref,omitempty"` // ID of the lesson, exam, homework or message
 }
 
-// Diff lists the changes from old to cur. Lessons, exams and homework are
-// only compared on days both windows cover, so moving the window is not a
-// change.
-func Diff(old, cur *domain.Snapshot) []Change {
-	if old == nil || cur == nil {
-		return nil
-	}
+// Baseline is what the next snapshot is compared with: for every section the
+// last snapshot in which untis could load it. A section that failed is empty
+// only because of the error. Compared, everything in it would be reported as
+// gone, and as new when it is back. The zero value compares with nothing.
+type Baseline struct {
+	timetable, exams, homework, messages *domain.Snapshot
+}
+
+// Advance lists the changes from the baseline to cur and makes cur the new
+// baseline, both only for the sections cur could load. Lessons, exams and
+// homework are only compared on days both windows cover, so moving the window
+// is not a change.
+func (b *Baseline) Advance(cur *domain.Snapshot) []Change {
 	var out []Change
-	inBoth := window(old, cur)
-	out = append(out, diffLessons(inBoth, old, cur)...)
-	out = append(out, diffExams(inBoth, old, cur)...)
-	out = append(out, diffHomework(inBoth, old, cur)...)
-	out = append(out, diffMessages(old, cur)...)
+	compare := func(section string, base **domain.Snapshot, diff func(inBoth func(string) bool, old, cur *domain.Snapshot) []Change) {
+		if _, failed := cur.Errors[section]; failed {
+			return
+		}
+		if old := *base; old != nil && old != cur {
+			out = append(out, diff(window(old, cur), old, cur)...)
+		}
+		*base = cur
+	}
+	compare("timetable", &b.timetable, diffLessons)
+	compare("exams", &b.exams, diffExams)
+	compare("homework", &b.homework, diffHomework)
+	compare("messages", &b.messages, diffMessages)
 	sort.SliceStable(out, func(i, j int) bool {
 		return out[i].Date+out[i].Start < out[j].Date+out[j].Start
 	})
@@ -204,7 +218,8 @@ func diffHomework(inBoth func(string) bool, old, cur *domain.Snapshot) []Change 
 	return out
 }
 
-func diffMessages(old, cur *domain.Snapshot) []Change {
+// diffMessages needs no window: messages are the whole inbox.
+func diffMessages(_ func(string) bool, old, cur *domain.Snapshot) []Change {
 	before := map[string]bool{}
 	for _, m := range old.Messages {
 		before[m.ID] = true

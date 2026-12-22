@@ -66,7 +66,7 @@ type Service struct {
 	gen         int // bumped whenever the provider changes; stale results are dropped
 	cache       map[string]cacheEntry
 	inflight    map[string]*call
-	overview    *domain.Snapshot
+	baseline    changes.Baseline // the overview the next refresh is compared with
 	lastRefresh time.Time
 	nextRefresh time.Time
 	lastErr     *ErrorInfo
@@ -105,7 +105,7 @@ func (s *Service) onSettings(doc settings.Document) {
 		s.prov = s.factory(cfg)
 		s.gen++
 		s.cache = map[string]cacheEntry{}
-		s.overview = nil
+		s.baseline = changes.Baseline{}
 		s.lastErr = nil
 	}
 	name := s.prov.Name()
@@ -232,11 +232,10 @@ func (s *Service) Refresh(ctx context.Context, fresh bool) (*domain.Snapshot, []
 		s.bus.Publish(events.TypeError, info)
 		return nil, nil, err
 	}
-	var diff []changes.Change
-	if s.cfg.DetectChanges && s.overview != nil && s.overview != snap {
-		diff = changes.Diff(s.overview, snap)
+	diff := s.baseline.Advance(snap) // also when switched off, or switching it on would report old changes
+	if !s.cfg.DetectChanges {
+		diff = nil
 	}
-	s.overview = snap
 	s.lastErr = nil
 	s.lastRefresh = s.now()
 	s.mu.Unlock()

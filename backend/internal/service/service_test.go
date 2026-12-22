@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/seesee010/webuntis-frontend/backend/internal/changes"
 	"github.com/seesee010/webuntis-frontend/backend/internal/domain"
 	"github.com/seesee010/webuntis-frontend/backend/internal/events"
 	"github.com/seesee010/webuntis-frontend/backend/internal/provider"
@@ -25,6 +26,8 @@ type countingProvider struct {
 	mu    sync.Mutex
 	room  string
 	err   error
+	// sectionErr fails the timetable only, like a partial error of the CLI.
+	sectionErr string
 }
 
 func (p *countingProvider) Name() string { return p.name }
@@ -41,6 +44,12 @@ func (p *countingProvider) Snapshot(ctx context.Context, q provider.Query) (*dom
 		return nil, p.err
 	}
 	d := q.From.Format("2006-01-02")
+	if p.sectionErr != "" {
+		return (&domain.Snapshot{
+			Meta:   domain.Meta{Provider: p.name, From: d, To: q.To.Format("2006-01-02")},
+			Errors: map[string]string{"timetable": p.sectionErr},
+		}).Ensure(), nil
+	}
 	return (&domain.Snapshot{
 		Meta: domain.Meta{Provider: p.name, From: d, To: q.To.Format("2006-01-02")},
 		Lessons: []domain.Lesson{{ID: "1", Date: d, Start: "08:00",
@@ -130,6 +139,47 @@ func TestRefreshDetectsChanges(t *testing.T) {
 	want := []string{"snapshot", "snapshot", "changes"}
 	if len(types) != 3 || types[2] != want[2] {
 		t.Errorf("events = %v, want %v", types, want)
+	}
+}
+
+// A short failure of one section must neither report its lessons as dropped
+// nor hide what changed meanwhile.
+func TestRefreshComparesWithTheLastGoodTimetable(t *testing.T) {
+	p := &countingProvider{name: "sample", room: "R1"}
+	svc, store := setup(t, map[string]*countingProvider{"sample": p})
+	refresh := func(room, sectionErr string) []changes.Change {
+		t.Helper()
+		p.mu.Lock()
+		p.room, p.sectionErr = room, sectionErr
+		p.mu.Unlock()
+		_, diff, err := svc.Refresh(context.Background(), true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return diff
+	}
+	refresh("R1", "")
+	if diff := refresh("R1", "HTTP 503"); len(diff) != 0 {
+		t.Errorf("failed timetable: got %+v, want no changes", diff)
+	}
+	if diff := refresh("R2", ""); len(diff) != 1 || diff[0].Kind != changes.RoomChange {
+		t.Errorf("recovery: got %+v, want the room change", diff)
+	}
+
+	// what changes while the detection is off is not reported later
+	detect := func(on bool) {
+		t.Helper()
+		if err := store.Patch(settings.Document{"backend": map[string]any{"detectChanges": on}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	detect(false)
+	if diff := refresh("R3", ""); len(diff) != 0 {
+		t.Errorf("detection off: got %+v, want no changes", diff)
+	}
+	detect(true)
+	if diff := refresh("R3", ""); len(diff) != 0 {
+		t.Errorf("detection on again: got %+v, want no changes", diff)
 	}
 }
 
