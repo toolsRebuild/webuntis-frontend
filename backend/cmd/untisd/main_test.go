@@ -87,9 +87,16 @@ func TestProcess(t *testing.T) {
 		t.Fatalf("events: %v %v", events, err)
 	}
 	defer events.Body.Close()
+	spare, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", hello.Port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer spare.Close()
+	time.Sleep(50 * time.Millisecond) // until it is accepted
 
 	// Closing stdin (the shell going away) must stop the process. It must not
-	// wait for the event stream, which the shell would wait for in turn.
+	// wait for the event stream or an unused connection, as browsers open them.
+	// The shell would wait for it in turn.
 	stdin.Close()
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
