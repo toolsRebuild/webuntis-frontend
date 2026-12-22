@@ -83,9 +83,13 @@ cmd/untisd ──▶ api ──▶ service ──▶ provider ──┬──▶
 
 On start `untisd` prints `{"port", "token", "version"}` as its first
 line. The Tauri shell reads it and passes it to the frontend
-(`backend_info` command). `-dev` fixes port 47800 for browser development
-and prints a link with the token; `-watch-stdin` stops the backend when
-the shell's pipe closes.
+(`backend_info` command). When `untisd` crashes, the shell starts it again
+with the same address and token, so that the open page goes on by itself.
+After more than five crashes in five minutes it gives up, and the start
+screen shows a Retry button (`retry_backend` command).
+
+`-dev` fixes port 47800 for browser development and prints a link with the
+token; `-watch-stdin` stops the backend when the shell's pipe closes.
 
 Whoever has the token can change `backend.cli.binary` and thereby run any
 program as the user, and every user of the machine can connect to

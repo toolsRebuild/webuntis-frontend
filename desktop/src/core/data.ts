@@ -67,6 +67,7 @@ export class DataService {
 
   /** Starts listening to backend events and loads the first data. */
   start(): () => void {
+    let lost = false;
     const stop = this.api.events(
       (ev) => {
         switch (ev.type) {
@@ -99,7 +100,17 @@ export class DataService {
             break;
         }
       },
-      (connected) => this.connectedSig.set(connected),
+      (connected) => {
+        this.connectedSig.set(connected);
+        // untisd may be a new process, whose first refresh came too early for
+        // this page, and errors from the time without it no longer apply.
+        if (connected && lost) {
+          this.invalidate();
+          void this.loadOverview();
+          void this.loadStatus();
+        }
+        lost = !connected;
+      },
       readLastChange(),
     );
     void this.loadOverview();
