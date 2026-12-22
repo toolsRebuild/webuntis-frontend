@@ -107,6 +107,42 @@ func TestCancelledCallerDoesNotFailJoinedRequests(t *testing.T) {
 	}
 }
 
+// hangingProvider answers only when its context ends.
+type hangingProvider struct {
+	countingProvider
+	started chan struct{}
+}
+
+func (p *hangingProvider) Snapshot(ctx context.Context, _ provider.Query) (*domain.Snapshot, error) {
+	close(p.started)
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+func TestShutdownEndsRunningCalls(t *testing.T) {
+	p := &hangingProvider{started: make(chan struct{})}
+	store, err := settings.Open(filepath.Join(t.TempDir(), "s.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := New(store, func(settings.Backend) provider.Provider { return p }, events.NewBus(), slog.New(slog.NewTextHandler(io.Discard, nil)))
+	done := make(chan error, 1)
+	go func() { _, _, err := svc.Refresh(context.Background(), false); done <- err }()
+	<-p.started
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := svc.Shutdown(ctx); err != nil {
+		t.Fatalf("the call is still running: %v", err)
+	}
+	if err := <-done; err == nil {
+		t.Error("got no error from the call that was ended")
+	}
+	if _, err := svc.Overview(context.Background(), true); provider.KindOf(err) != provider.KindCancelled {
+		t.Errorf("got %v after the shutdown, want no new call", err)
+	}
+}
+
 func TestRefreshDetectsChanges(t *testing.T) {
 	p := &countingProvider{name: "sample", room: "R1"}
 	svc, _ := setup(t, map[string]*countingProvider{"sample": p})
