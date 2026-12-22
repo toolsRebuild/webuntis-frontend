@@ -47,8 +47,8 @@ cmd/untisd ──▶ api ──▶ service ──▶ provider ──┬──▶
     codes onto error kinds. `LibRunner` runs the untis code compiled into
     `untisd` (`github.com/toolsRebuild/webuntis-scraper/go/untis`, the
     default); `ExecRunner` runs a configured program instead (the Python
-    version for 2FA/SSO) and, after a timeout, kills it together with
-    everything it started. Both answer the same way, so nothing else
+    version for 2FA/SSO) and, after a timeout, ends it together with
+    what it started. Both answer the same way, so nothing else
     depends on which one is used. `Setup` runs `untis init` for the login
     dialog the same way.
 - **service** owns the active provider, caches snapshots per window,

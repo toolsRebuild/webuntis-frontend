@@ -28,6 +28,30 @@ func TestTimeoutKillsWhatTheProgramStarted(t *testing.T) {
 	}
 }
 
+// Playwright closes its browser, which is not in the group, on SIGTERM.
+func TestTimeoutLetsTheProgramCleanUp(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	res, err := ExecRunner{}.Run(ctx, "sh", []string{"-c", "trap 'echo cleaned; exit' TERM; while :; do sleep 0.05; done"})
+	if !errors.Is(err, context.DeadlineExceeded) || strings.TrimSpace(string(res.Stdout)) != "cleaned" {
+		t.Errorf("got %q, %v, want the program to clean up", res.Stdout, err)
+	}
+	if took := time.Since(start); took >= killDelay {
+		t.Errorf("took %v, want less than %v", took, killDelay)
+	}
+}
+
+func TestTimeoutKillsAProgramThatIgnoresIt(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	_, err := ExecRunner{}.Run(ctx, "sh", []string{"-c", "trap '' TERM; while :; do sleep 0.05; done"})
+	if took := time.Since(start); !errors.Is(err, context.DeadlineExceeded) || took >= killDelay {
+		t.Errorf("got %v after %v, want the timeout in less than %v", err, took, killDelay)
+	}
+}
+
 func TestChildInItsOwnGroupDoesNotHoldUpTheCall(t *testing.T) {
 	if _, err := exec.LookPath("setsid"); err != nil {
 		t.Skip("no setsid available:", err)

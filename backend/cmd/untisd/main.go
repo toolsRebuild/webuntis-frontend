@@ -144,7 +144,11 @@ func run() error {
 		log.Warn("the settings file is broken, starting with the defaults", "settings", path, "err", b.Message, "kept", b.File)
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	signals := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	if !signal.Ignored(syscall.SIGHUP) { // nohup ignores it
+		signals = append(signals, syscall.SIGHUP) // the terminal was closed
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), signals...)
 	defer stop()
 	if *watchStdin {
 		ctx = exitWithStdin(ctx)
@@ -230,16 +234,18 @@ func run() error {
 		}
 	}
 	stop() // ends the refresh loop, the event streams and the requests
+	calls, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if err := svc.Shutdown(calls); err != nil {
+		log.Warn("a call of untis is still running", "err", err)
+	}
 	grace := 3 * time.Second
 	if restarting {
 		grace = 500 * time.Millisecond // the open tab waits for the new version
 	}
-	shutdown, cancel := context.WithTimeout(context.Background(), grace)
+	requests, cancel := context.WithTimeout(context.Background(), grace)
 	defer cancel()
-	if err := svc.Shutdown(shutdown); err != nil {
-		log.Warn("a call of untis is still running", "err", err)
-	}
-	err = srv.Shutdown(shutdown)
+	err = srv.Shutdown(requests)
 	if !restarting {
 		return err
 	}

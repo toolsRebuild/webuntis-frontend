@@ -60,7 +60,7 @@ func (r ExecRunner) RunInput(ctx context.Context, name string, args []string, st
 	res := Result{Stdout: stdout.Bytes(), Stderr: stderr.Bytes()}
 	var exitErr *exec.ExitError
 	switch {
-	case err == nil, errors.Is(err, exec.ErrWaitDelay): // the program itself is done and its output complete
+	case err == nil, errors.Is(err, exec.ErrWaitDelay): // the program itself is done, and so is what it wrote
 		return res, nil
 	case ctx.Err() != nil:
 		return res, ctx.Err()

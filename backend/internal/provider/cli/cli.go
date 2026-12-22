@@ -152,6 +152,9 @@ func (p *Provider) exec(ctx context.Context, args []string) (Result, error) {
 				Err:  err,
 			}
 		}
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return res, &provider.Error{Kind: provider.KindCancelled, Msg: "the call of untis was cancelled", Err: err}
+		}
 		if ctx.Err() != nil {
 			return res, &provider.Error{Kind: provider.KindCancelled, Msg: "untis did not answer in time", Err: err}
 		}

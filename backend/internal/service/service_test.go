@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"path/filepath"
@@ -141,6 +142,22 @@ func TestShutdownEndsRunningCalls(t *testing.T) {
 	if _, err := svc.Overview(context.Background(), true); provider.KindOf(err) != provider.KindCancelled {
 		t.Errorf("got %v after the shutdown, want no new call", err)
 	}
+}
+
+func TestShutdownDoesNotWaitForever(t *testing.T) {
+	p := &countingProvider{name: "sample", delay: time.Second} // does not look at its context meanwhile
+	svc, _ := setup(t, map[string]*countingProvider{"sample": p})
+	done := make(chan struct{})
+	go func() { defer close(done); _, _, _ = svc.Refresh(context.Background(), false) }()
+	for p.calls.Load() < 1 {
+		time.Sleep(time.Millisecond)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
+	defer cancel()
+	if err := svc.Shutdown(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("got %v, want the end of the context", err)
+	}
+	<-done
 }
 
 func TestRefreshDetectsChanges(t *testing.T) {
