@@ -55,7 +55,7 @@ export class Display {
   }
 
   override(code: string): SubjectOverride {
-    return this.settings.get<Record<string, SubjectOverride>>("subjects.custom", {})[code] ?? {};
+    return this.settings.get<SubjectOverride | null>(["subjects", "custom", code]) ?? {};
   }
 
   /** One subject element, with the user's name override applied. */

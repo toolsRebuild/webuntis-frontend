@@ -29,6 +29,17 @@ export function fakeApi(snap: Snapshot, settings: Record<string, unknown> = {}):
   } as unknown as ApiClient;
 }
 
+/** Applies a merge patch the way untisd does (RFC 7386). */
+export function mergePatch(target: unknown, patch: Record<string, unknown>): Record<string, unknown> {
+  const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+  const out: Record<string, unknown> = isObj(target) ? { ...target } : {};
+  for (const [k, v] of Object.entries(patch)) {
+    if (v === null) delete out[k];
+    else out[k] = isObj(v) ? mergePatch(out[k], v) : v;
+  }
+  return out;
+}
+
 export function testContext(snap: Snapshot, modules: ModuleDef[], settings: Record<string, unknown> = {}): Promise<AppContext> {
   return createApp(fakeApi(snap, settings), modules);
 }

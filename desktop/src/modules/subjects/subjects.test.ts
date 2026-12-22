@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Scope } from "@/core/reactive";
-import { settle, testContext } from "@/test/ctx";
-import { snapshot } from "@/test/fixtures";
+import { mergePatch, settle, testContext } from "@/test/ctx";
+import { lesson, snapshot } from "@/test/fixtures";
 import timetable from "@/modules/timetable";
 import subjects from "./index";
 import { subjectEditor, toHex } from "./editor";
@@ -29,6 +29,40 @@ describe("subject editor", () => {
     expect(ctx.settings.get("subjects.custom.MATH")).toEqual({ name: "Maths", emoji: "📐" });
     (row.querySelector(".icon-btn") as HTMLButtonElement).click();
     expect(ctx.settings.get("subjects.custom")).toEqual({});
+  });
+
+  it("stores a code with a dot as one key, and only what is still set", async () => {
+    const start = { subjects: { custom: { D: { name: "German" } } } };
+    const snap = snapshot({ lessons: ["D", "D.LK"].map((code) => lesson("2026-10-05", "08:00", "08:50", code)) });
+    const ctx = await testContext(snap, [subjects], start);
+    let stored: Record<string, unknown> = start;
+    vi.mocked(ctx.api.patchSettings).mockImplementation(async (patch) => (stored = mergePatch(stored, patch)));
+    await ctx.data.loadOverview();
+    const el = subjectEditor(ctx, new Scope());
+    const row = () => el.querySelector('[data-code="D.LK"]')!;
+    const custom = async () => {
+      await ctx.settings.flush();
+      expect(ctx.settings.document.get()).toEqual(stored); // the app and untisd agree
+      return (stored.subjects as { custom: unknown }).custom;
+    };
+
+    const name = row().querySelector<HTMLInputElement>("input.input")!;
+    name.value = "Advanced German";
+    name.dispatchEvent(new Event("change"));
+    const hide = (on: boolean) => {
+      const box = row().querySelector<HTMLInputElement>(".switch")!;
+      box.checked = on;
+      box.dispatchEvent(new Event("change"));
+    };
+    hide(true);
+    expect(await custom()).toEqual({ D: { name: "German" }, "D.LK": { name: "Advanced German", hidden: true } });
+    expect(ctx.display.subject(snap.lessons[1])).toBe("Advanced German");
+    expect(ctx.display.visibleLessons(snap.lessons)).toEqual([snap.lessons[0]]);
+
+    hide(false);
+    expect(await custom()).toEqual({ D: { name: "German" }, "D.LK": { name: "Advanced German" } });
+    row().querySelector<HTMLButtonElement>(".icon-btn")!.click();
+    expect(await custom()).toEqual({ D: { name: "German" } });
   });
 
   it("converts auto colours for the colour picker", () => {
