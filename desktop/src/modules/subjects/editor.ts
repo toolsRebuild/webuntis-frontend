@@ -7,9 +7,8 @@ import type { Scope } from "@/core/reactive";
 /** One row per subject found in the data: rename, colour, emoji, hide. */
 export function subjectEditor(ctx: AppContext, scope: Scope): HTMLElement {
   const table = h("div", { class: "subject-editor" });
-  const all = () => ctx.settings.get<Record<string, SubjectOverride>>("subjects.custom", {});
   const update = (code: string, patch: Partial<SubjectOverride>) => {
-    const next: SubjectOverride = { ...all()[code], ...patch };
+    const next: SubjectOverride = { ...ctx.display.override(code), ...patch };
     for (const k of Object.keys(next) as (keyof SubjectOverride)[]) if (next[k] === "" || next[k] === false || next[k] === undefined) delete next[k];
     ctx.settings.set(`subjects.custom.${code}`, Object.keys(next).length ? next : null);
   };
@@ -26,7 +25,7 @@ export function subjectEditor(ctx: AppContext, scope: Scope): HTMLElement {
     replace(
       table,
       subjects.map((s) => {
-        const o = all()[s.short] ?? {};
+        const o = ctx.display.override(s.short);
         const name = h("input", { type: "text", class: "input", placeholder: s.long ?? s.short, value: o.name ?? "", attrs: { "aria-label": `Name for ${s.short}` } });
         name.addEventListener("change", () => update(s.short, { name: name.value.trim() }));
         const color = h("input", { type: "color", class: "color", value: o.color ?? toHex(autoColor(s.short)), attrs: { "aria-label": `Colour for ${s.short}` } });

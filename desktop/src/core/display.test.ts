@@ -31,6 +31,16 @@ describe("names", () => {
   });
 });
 
+describe("overrides", () => {
+  it("leave out single fields that do not fit", async () => {
+    const custom = { MATH: { name: 5, color: "#ff0000", emoji: [], hidden: "no" }, ENG: null, GEO: "Geo", HIST: { name: "History", hidden: true } };
+    const d = await display({ subjects: { custom } });
+    expect(d.override("MATH")).toEqual({ color: "#ff0000", hidden: false });
+    expect(["ENG", "GEO", "HIST"].map((short) => d.subjectName({ short }))).toEqual(["ENG", "GEO", "History"]);
+    expect(d.override("HIST").hidden).toBe(true);
+  });
+});
+
 describe("filters", () => {
   const lessons = [math, event, cancelled];
   const subjectsOf = (ls: typeof lessons) => ls.map((l) => l.subjects[0]?.short ?? "event");

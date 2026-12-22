@@ -181,6 +181,14 @@ describe("settings page", () => {
     expect(b.replaceDoc).toHaveBeenCalledWith({ ...file, state: { homework: { done: ["1", "2"] } } });
   });
 
+  it("names the values that do not fit and does not import them", async () => {
+    const { replaceDoc, dialog, click } = await importFile({ t: { text: 5, number: null } });
+    expect(dialog.querySelector(".import-misfits")?.textContent).toMatch(/^Left out, because their value does not fit: [^,]+$/);
+    expect(dialog.textContent).toContain("0 settings change");
+    await click("Import");
+    expect(replaceDoc).toHaveBeenCalledWith({ t: {}, ...stored });
+  });
+
   it("changes nothing when the import is cancelled", async () => {
     const { c, replaceDoc, dialog, click } = await importFile({ t: { text: "new" } });
     expect(dialog.querySelector(".import-risky")).toBeNull();

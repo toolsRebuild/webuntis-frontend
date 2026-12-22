@@ -3,7 +3,7 @@ import { h, replace } from "@/core/dom";
 import { icon } from "@/core/icons";
 import { defineModule } from "@/core/module";
 import type { Scope } from "@/core/reactive";
-import { allWidgets, isLayout, resolveLayout, type WidgetSlot } from "@/core/widgets";
+import { allWidgets, resolveLayout, type WidgetSlot } from "@/core/widgets";
 import { openDialog } from "@/ui/dialog";
 import { layoutEditor } from "./layout-editor";
 import { timetableWidgets } from "./widgets";
@@ -23,7 +23,7 @@ export default defineModule({
       icon: "dashboard",
       order: 15,
       fields: [
-        { key: "dashboard.layout", type: "custom", label: "Widgets", description: "Choose, order and size the dashboard widgets.", default: null, render: layoutEditor, check: isLayout },
+        { key: "dashboard.layout", type: "custom", label: "Widgets", description: "Choose, order and size the dashboard widgets.", default: null, render: layoutEditor, check: (v) => v === null || Array.isArray(v) },
         { key: "dashboard.columns", type: "range", label: "Columns", description: "Grid columns on wide windows.", default: 3, min: 1, max: 6 },
         { key: "dashboard.greeting", type: "toggle", label: "Greeting", default: true },
         { key: "dashboard.showName", type: "toggle", label: "Use my name in the greeting", default: true, visibleIf: (s) => s.get("dashboard.greeting") === true },

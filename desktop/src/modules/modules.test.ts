@@ -65,6 +65,19 @@ describe("settings of a wrong type", () => {
   }, 30_000);
 });
 
+describe("notification history", () => {
+  it("skips entries it cannot read", async () => {
+    const change = { kind: "cancelled", subject: "MATH" };
+    const history = [null, 5, { at: "x" }, { at: "x", change: { kind: "nonsense" } }, { at: "x", change }];
+    const ctx = await testContext(snapshot(), modules, { state: { notifications: { history } } });
+    const widget = modules.flatMap((m) => m.widgets ?? []).find((w) => w.id === "recent-changes")!;
+    const el = widget.render(ctx, new Scope());
+    await ctx.data.loadOverview();
+    expect(el.querySelectorAll(".list-row")).toHaveLength(1);
+    expect(el.textContent).toContain("MATH is cancelled");
+  });
+});
+
 describe("datasource", () => {
   it("shows CLI options only when the CLI is the source", async () => {
     const ctx = await testContext(snapshot(), [datasource]);

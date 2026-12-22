@@ -72,6 +72,7 @@ export class SettingsStore {
   private readonly doc = new Signal<SettingsDocument>({});
   private readonly defaults = new Map<Path, unknown>();
   private readonly checks = new Map<Path, Check>();
+  private readonly warned = new Set<Path>();
   private pending: SettingsDocument = {};
   private timer: ReturnType<typeof setTimeout> | undefined;
   private flushing: Promise<void> = Promise.resolve();
@@ -82,7 +83,7 @@ export class SettingsStore {
     this.doc.set(this.usable(await this.api.getSettings()));
   }
 
-  /** The raw document (without defaults). */
+  /** The document without defaults and without values that do not fit. */
   get document(): ReadSignal<SettingsDocument> {
     return this.doc;
   }
@@ -92,17 +93,24 @@ export class SettingsStore {
     this.defaults.set(path, value);
     this.checks.set(path, check);
     const doc = this.doc.get();
-    const checked = this.usable(doc, [path]);
+    const checked = this.usable(doc);
     if (checked !== doc) this.doc.set(checked);
   }
 
+  /** The keys whose value in doc does not fit their setting. */
+  misfits(doc: SettingsDocument): Path[] {
+    return [...this.checks].filter(([path, check]) => {
+      const value = getPath(doc, path);
+      return value !== undefined && !check(value);
+    }).map(([path]) => path);
+  }
+
   /** The document without the values that do not fit their setting. */
-  private usable(doc: SettingsDocument, paths: Iterable<Path> = this.checks.keys()): SettingsDocument {
+  private usable(doc: SettingsDocument): SettingsDocument {
     let out = doc;
-    for (const path of paths) {
-      const value = getPath(out, path);
-      if (value === undefined || this.checks.get(path)!(value)) continue;
-      console.warn(`settings: ignoring the value of ${path}, it does not fit`, value);
+    for (const path of this.misfits(doc)) {
+      if (!this.warned.has(path)) console.warn(`settings: ignoring the value of ${path}, it does not fit`, getPath(doc, path));
+      this.warned.add(path); // every change reloads the document
       out = setPath(out, path, undefined);
     }
     return out;

@@ -81,6 +81,13 @@ export function shareable(doc: SettingsDocument): SettingsDocument {
   return out;
 }
 
+/** The document without some settings. */
+export function withoutKeys(doc: SettingsDocument, keys: string[]): SettingsDocument {
+  const out = structuredClone(doc);
+  for (const key of keys) put(out, key, undefined);
+  return out;
+}
+
 /** The changes a file would make that need the user's consent. */
 export function riskyChanges(current: SettingsDocument, file: SettingsDocument, defaultOf: DefaultOf): RiskyChange[] {
   return [...MACHINE_KEYS, CSS_KEY]

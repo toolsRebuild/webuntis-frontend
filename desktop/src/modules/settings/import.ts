@@ -2,19 +2,23 @@ import type { SettingsDocument } from "@/core/api/types";
 import type { AppContext } from "@/core/app";
 import { h } from "@/core/dom";
 import { collectSections } from "@/core/schema";
+import { getPath } from "@/core/settings";
 import { openDialog } from "@/ui/dialog";
-import { applyImport, countChanges, display, riskyChanges } from "./transfer";
+import { applyImport, countChanges, display, riskyChanges, withoutKeys } from "./transfer";
 
 /**
  * Shows what importing file would change and asks for consent. Resolves to
  * the document to store, or null when the user cancels. Changes that can
  * run programs or restyle the app are listed one by one, off unless ticked.
  */
-export async function confirmImport(ctx: AppContext, name: string, file: SettingsDocument): Promise<SettingsDocument | null> {
+export async function confirmImport(ctx: AppContext, name: string, content: SettingsDocument): Promise<SettingsDocument | null> {
   const { i18n, settings } = ctx;
   const t = i18n.t.bind(i18n);
   const defaultOf = (key: string) => settings.defaultOf(key);
   const current = settings.document.get();
+  // null means "not set" and is not worth a word.
+  const misfits = settings.misfits(content).filter((key) => getPath(content, key) !== null);
+  const file = withoutKeys(content, misfits);
   const risky = riskyChanges(current, file, defaultOf);
 
   const fields = collectSections(ctx).flatMap((s) => s.fields);
@@ -38,6 +42,7 @@ export async function confirmImport(ctx: AppContext, name: string, file: Setting
       h("p", null, h("strong", null, name)),
       summary,
       h("p", { class: "small muted" }, t("Your data source, notification history and done and read marks are not taken from the file.")),
+      misfits.length ? h("p", { class: "import-misfits small" }, t("Left out, because their value does not fit: {settings}", { settings: misfits.map(label).join(", ") })) : null,
       risky.length
         ? h(
             "div",
