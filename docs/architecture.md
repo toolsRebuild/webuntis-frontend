@@ -230,7 +230,8 @@ From that the app derives the settings page, search, defaults, reset
 buttons, visibility rules (`visibleIf`) and import/export. Reading a value
 is `ctx.settings.get("exams.soonDays")`; it falls back to the default. A
 key that comes from data, such as a subject code, can contain a dot, so
-pass the path as a list then: `["subjects", "custom", code]`.
+pass the path as a list then: `["subjects", "custom", code]`. A list does
+not find defaults, so give a fallback.
 
 The whole document is stored by the backend. Besides module settings it
 holds `backend.*` (read by `untisd`), `keys.*` (shortcuts) and `state.*`

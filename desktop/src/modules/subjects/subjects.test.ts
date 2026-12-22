@@ -61,8 +61,23 @@ describe("subject editor", () => {
 
     hide(false);
     expect(await custom()).toEqual({ D: { name: "German" }, "D.LK": { name: "Advanced German" } });
+    const color = row().querySelector<HTMLInputElement>(".color")!;
+    color.value = "#ff0000";
+    color.dispatchEvent(new Event("input"));
+    expect(await custom()).toEqual({ D: { name: "German" }, "D.LK": { name: "Advanced German", color: "#ff0000" } });
+
+    // the editor shows what is stored
+    const again = subjectEditor(ctx, new Scope()).querySelector('[data-code="D.LK"]')!;
+    expect([...again.querySelectorAll<HTMLInputElement>("input.input, input.color")].map((i) => i.value)).toEqual(["Advanced German", "#ff0000", ""]);
+
     row().querySelector<HTMLButtonElement>(".icon-btn")!.click();
     expect(await custom()).toEqual({ D: { name: "German" } });
+
+    // clearing the last field leaves nothing behind
+    const first = el.querySelector<HTMLInputElement>('[data-code="D"] input.input')!;
+    first.value = "";
+    first.dispatchEvent(new Event("change"));
+    expect(await custom()).toEqual({});
   });
 
   it("converts auto colours for the colour picker", () => {

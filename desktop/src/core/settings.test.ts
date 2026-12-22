@@ -68,17 +68,20 @@ describe("SettingsStore", () => {
     expect(s.get("a.constructor.polluted")).toBe(true); // an ordinary key here
   });
 
-  it("does not bring back what was reset right before an edit", async () => {
+  it.each([
+    ["the whole map", "map", { MATH: { emoji: "x", name: "Maths" } }],
+    ["one entry", "map.MATH", { MATH: { emoji: "x", name: "Maths" }, ENG: { hidden: true } }],
+  ])("does not bring back what was reset right before an edit: %s", async (_, path, want) => {
     const start = { map: { MATH: { name: "Mathe", hidden: true }, ENG: { hidden: true } } };
     const { api, patches } = fakeApi(start);
     const s = new SettingsStore(api);
     await s.load();
-    s.reset("map");
+    s.reset(path);
     s.set("map.MATH.emoji", "x");
     s.set("map.MATH.name", "Maths");
     await s.flush();
     expect(patches).toHaveLength(2);
-    expect(patches.reduce<Record<string, unknown>>(mergePatch, start)).toEqual({ map: { MATH: { emoji: "x", name: "Maths" } } });
-    expect(s.document.get()).toEqual({ map: { MATH: { emoji: "x", name: "Maths" } } });
+    expect(patches.reduce<Record<string, unknown>>(mergePatch, start)).toEqual({ map: want });
+    expect(s.document.get()).toEqual({ map: want });
   });
 });
