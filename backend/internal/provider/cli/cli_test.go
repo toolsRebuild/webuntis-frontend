@@ -4,7 +4,6 @@ import (
 	"context"
 	"io/fs"
 	"os"
-	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -107,17 +106,36 @@ func TestBadJSON(t *testing.T) {
 
 func TestWho(t *testing.T) {
 	r := &fakeRunner{res: Result{Stdout: []byte("TCH1   teacher   Sample Teacher\nR101   room      Classroom, building T\nnoise\n")}}
-	cfg := Config{Offline: true, ExtraArgs: []string{"--profile", "school2"}}
-	got, err := New(cfg, r).Who(context.Background(), "TCH1")
+	got, err := New(Config{}, r).Who(context.Background(), "TCH1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	// the extra arguments belong to every data call, the code lookup included
-	if want := []string{"--who", "TCH1", "--offline", "--profile", "school2"}; !reflect.DeepEqual(r.calls[0], want) {
-		t.Errorf("args = %v, want %v", r.calls[0], want)
-	}
 	if len(got) != 2 || got[0].Kind != "teacher" || got[1].Name != "Classroom, building T" {
 		t.Errorf("lookups = %+v", got)
+	}
+}
+
+func TestWhoArgs(t *testing.T) {
+	cases := []struct {
+		name string
+		cfg  Config
+		code string
+		want string
+	}{
+		{"plain", Config{}, "TCH1", "--who=TCH1"},
+		{"extra arguments", Config{ExtraArgs: []string{"--no-headless"}}, "TCH1", "--who=TCH1 --no-headless"},
+		{"all options", Config{ConfigPath: "c.json", EnvPath: ".env", Transport: "http", MaxAge: "10m", Offline: true, ExtraArgs: []string{"--no-headless"}},
+			"TCH1", "--config c.json --env .env --transport http --who=TCH1 --offline --no-headless"},
+		{"code like an option", Config{}, "-x", "--who=-x"},
+	}
+	for _, c := range cases {
+		r := &fakeRunner{}
+		if _, err := New(c.cfg, r).Who(context.Background(), c.code); err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if got := strings.Join(r.calls[0], " "); got != c.want {
+			t.Errorf("%s:\n got %s\nwant %s", c.name, got, c.want)
+		}
 	}
 }
 
