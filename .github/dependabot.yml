@@ -1,0 +1,29 @@
+version: 2
+
+# One pull request per kind and month. The labels must exist: Dependabot
+# would create its own ones otherwise.
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }
+    groups: { actions: { patterns: ["*"] } }
+    commit-message: { prefix: ci }
+    labels: [build]
+  - package-ecosystem: gomod
+    directory: /backend
+    schedule: { interval: monthly }
+    groups: { go: { patterns: ["*"] } }
+    commit-message: { prefix: backend }
+    labels: [build, backend]
+  - package-ecosystem: npm
+    directory: /desktop
+    schedule: { interval: monthly }
+    groups: { npm: { patterns: ["*"] } }
+    commit-message: { prefix: frontend }
+    labels: [build, frontend]
+  - package-ecosystem: cargo
+    directory: /desktop/src-tauri
+    schedule: { interval: monthly }
+    groups: { cargo: { patterns: ["*"] } }
+    commit-message: { prefix: desktop }
+    labels: [build, desktop]
