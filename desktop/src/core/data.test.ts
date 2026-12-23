@@ -313,6 +313,50 @@ describe("DataService", () => {
     expect(data.error.get()?.message).toBe("timeout");
   });
 
+  it("shows why the load after a login failed, although the background refresh was faster", async () => {
+    const { overview, calls } = controlledOverview();
+    const { data, emit } = setup({ overview });
+    data.start();
+    calls[0].resolve(days("sample", "2026-12-01"));
+    await tick();
+    emit({ type: "provider", at: "" }); // the login switches from the sample data to the CLI
+    const login = data.loadOverview(true);
+    emit(moved("2026-12-01")); // the background refresh is done, for the same days
+    calls[2].resolve(days("cli", "2026-12-01"));
+    await tick();
+    calls[1].reject(new ApiError("unreachable", "timeout", 502));
+    await login;
+    expect(data.error.get()?.message).toBe("timeout");
+  });
+
+  it("shows why the load for the new days failed", async () => {
+    const { overview, calls } = controlledOverview();
+    const { data, emit } = setup({ overview });
+    data.start();
+    calls[0].resolve(days("start", "2026-12-01"));
+    await tick();
+    emit(moved("2027-01-01"));
+    calls[1].reject(new ApiError("unreachable", "timeout", 502));
+    await tick();
+    expect(data.error.get()?.message).toBe("timeout");
+  });
+
+  it("does not let an older failure replace a newer one", async () => {
+    const { overview, calls } = controlledOverview();
+    const { data } = setup({ overview });
+    data.start();
+    const loads = [data.loadOverview(), data.loadOverview()];
+    calls[2].reject(new ApiError("login", "newest", 401));
+    await tick();
+    calls[0].reject(new ApiError("unreachable", "oldest", 502));
+    await tick();
+    expect(data.error.get()?.message).toBe("newest");
+    calls[1].resolve(days("between", "2026-12-01")); // says nothing about the newest
+    await Promise.all(loads);
+    expect(data.error.get()?.message).toBe("newest");
+    expect(data.overview.get()?.meta.provider).toBe("between");
+  });
+
   it("drops a fresh answer of the old source after a switch", async () => {
     const { overview, calls } = controlledOverview();
     const { data, emit } = setup({ overview });

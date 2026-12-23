@@ -52,6 +52,8 @@ export class DataService {
   private failed = 0;
   private moved = 0;
   private running = 0;
+  /** The days of the last overview, also after the data source has changed. */
+  private lastDays?: Partial<Snapshot["meta"]>;
 
   constructor(
     private readonly api: ApiClient,
@@ -151,7 +153,9 @@ export class DataService {
    * before may have asked for the old days, so why it fails is of no interest.
    */
   private windowMoved(now: Partial<Snapshot["meta"]> | undefined): void {
-    if (now && !sameDays(now, this.overviewSig.get()?.meta)) this.moved = ++this.started;
+    if (!now) return;
+    if (!sameDays(now, this.lastDays)) this.moved = ++this.started;
+    this.lastDays = now;
   }
 
   private outdated(n: number, fresh: boolean): boolean {
@@ -165,14 +169,18 @@ export class DataService {
     if (n < this.shown && now && !sameDays(snap.meta, now)) return; // for the old days
     this.shown = Math.max(this.shown, n);
     if (fresh) this.shownFresh = n;
+    this.lastDays = snap.meta;
     this.overviewSig.set(snap);
     if (n > this.failed) this.errorSig.set(null);
   }
 
-  /** Shows why load n failed. Older data may still arrive and is shown then. */
+  /**
+   * Shows why load n failed, unless a newer one has failed or was shown. Older
+   * data may still arrive and is shown then.
+   */
   private fail(n: number, fresh: boolean, err: unknown): void {
-    if (this.outdated(n, fresh) || n < this.moved) return;
-    this.failed = Math.max(this.failed, n);
+    if (this.outdated(n, fresh) || n < this.moved || n < this.failed) return;
+    this.failed = n;
     this.errorSig.set(toErrorInfo(err));
   }
 
