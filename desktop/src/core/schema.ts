@@ -50,6 +50,8 @@ export type Field =
       render: (ctx: AppContext, scope: Scope) => HTMLElement;
       /** Custom fields usually span the full row. */
       wide?: boolean;
+      /** Whether a stored value can be used. Without it, its type has to be the default's. */
+      check?: (value: unknown) => boolean;
     });
 
 export type FieldType = Field["type"];
@@ -79,6 +81,23 @@ export function collectSections(ctx: AppContext): SettingsSection[] {
     .sort((a, b) => (a.order ?? 100) - (b.order ?? 100));
 }
 
+/** The check for a stored value that the type of the default does not cover. */
+function checkOf(f: Field, ctx: AppContext): ((value: unknown) => boolean) | undefined {
+  switch (f.type) {
+    case "list":
+      return (v) => Array.isArray(v) && v.every((x) => typeof x === "string");
+    case "select":
+    case "segmented": {
+      const { options } = f;
+      return (v) => (typeof options === "function" ? options(ctx) : options).some((o) => o.value === v);
+    }
+    case "custom":
+      return f.check;
+    default:
+      return undefined;
+  }
+}
+
 /** Registers every schema default in the store, so get() falls back to
  * them. Duplicate keys are a programming error. */
 export function registerDefaults(ctx: AppContext): void {
@@ -87,7 +106,7 @@ export function registerDefaults(ctx: AppContext): void {
     for (const f of s.fields) {
       if (seen.has(f.key)) throw new Error(`setting "${f.key}" declared twice`);
       seen.add(f.key);
-      ctx.settings.registerDefault(f.key, f.default);
+      ctx.settings.registerDefault(f.key, f.default, checkOf(f, ctx));
     }
   }
 }

@@ -32,6 +32,14 @@ describe("names", () => {
 });
 
 describe("overrides", () => {
+  it("leave out single fields that do not fit", async () => {
+    const custom = { MATH: { name: 5, color: "#ff0000", emoji: [], hidden: "no" }, ENG: null, GEO: "Geo", HIST: { name: "History", hidden: true } };
+    const d = await display({ subjects: { custom } });
+    expect(d.override("MATH")).toEqual({ color: "#ff0000", hidden: false });
+    expect(["ENG", "GEO", "HIST"].map((short) => d.subjectName({ short }))).toEqual(["ENG", "GEO", "History"]);
+    expect(d.override("HIST").hidden).toBe(true);
+  });
+
   it("find a code by its whole name", async () => {
     const d = await display({ subjects: { custom: { "D.LK": { name: "German" } } } });
     expect(d.subjectName({ short: "D.LK" })).toBe("German");

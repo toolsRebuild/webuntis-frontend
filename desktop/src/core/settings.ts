@@ -57,6 +57,12 @@ function combinePatches(a: SettingsDocument, b: SettingsDocument): SettingsDocum
   return out;
 }
 
+/** array, object, string, number, boolean or null */
+const typeOf = (v: unknown): string => (v === null ? "null" : Array.isArray(v) ? "array" : typeof v);
+
+/** Whether a stored value can be used in the place of a default. */
+type Check = (value: unknown) => boolean;
+
 /** Whether patch deletes something that next puts an object back into. One
  * patch cannot say both: the backend would merge into what is still there. */
 function revives(patch: SettingsDocument, next: SettingsDocument): boolean {
@@ -83,10 +89,15 @@ const message = (err: unknown): string => (err instanceof Error ? err.message : 
  * that could not be saved is kept and sent again, before any newer one.
  * Defaults are registered by the settings schemas; get() falls back to
  * them for every missing value.
+ *
+ * The document can come from a file somebody edited or imported. Values that
+ * do not fit their setting are left out here, so no view has to expect them.
  */
 export class SettingsStore {
   private readonly doc = new Signal<SettingsDocument>({});
   private readonly defaults = new Map<string, unknown>();
+  private readonly checks = new Map<string, Check>();
+  private readonly warned = new Set<string>();
   private pending: SettingsDocument = {};
   /** Batches that still have to be sent, oldest first. */
   private unsent: SettingsDocument[] = [];
@@ -106,7 +117,7 @@ export class SettingsStore {
   constructor(private readonly api: ApiClient) {}
 
   async load(): Promise<void> {
-    this.doc.set(await this.api.getSettings());
+    this.doc.set(this.usable(await this.api.getSettings()));
   }
 
   /** Why the changes cannot be saved at the moment, or null. */
@@ -114,13 +125,46 @@ export class SettingsStore {
     return this.failingSig;
   }
 
-  /** The raw document (without defaults). */
+  /** The document without defaults and without values that do not fit. */
   get document(): ReadSignal<SettingsDocument> {
     return this.doc;
   }
 
-  registerDefault(path: string, value: unknown): void {
+  /** Without a check, a stored value has to be of the default's type. */
+  registerDefault(path: string, value: unknown, check: Check = (v) => value === null || typeOf(v) === typeOf(value)): void {
     this.defaults.set(path, value);
+    this.checks.set(path, check);
+    const doc = this.doc.get();
+    const checked = this.usable(doc);
+    if (checked !== doc) this.doc.set(checked);
+  }
+
+  /**
+   * The keys whose value in doc does not fit their setting, or the group above
+   * them if that is no object, such as "filters" in {"filters": "MATH"}.
+   */
+  misfits(doc: SettingsDocument): string[] {
+    const out = new Set<string>();
+    for (const [path, check] of this.checks) {
+      const keys = path.split(".");
+      const groups = keys.slice(1).map((_, i) => keys.slice(0, i + 1).join("."));
+      const broken = groups.find((g) => typeOf(getPath(doc, g)) !== "object");
+      const value = getPath(doc, broken ?? path);
+      if (value === undefined || (broken && value === null)) continue; // not set
+      if (broken || !check(value)) out.add(broken ?? path);
+    }
+    return [...out];
+  }
+
+  /** The document without the values that do not fit their setting. */
+  private usable(doc: SettingsDocument): SettingsDocument {
+    let out = doc;
+    for (const path of this.misfits(doc)) {
+      if (!this.warned.has(path)) console.warn(`settings: ignoring the value of ${path}, it does not fit`, getPath(doc, path));
+      this.warned.add(path); // every change reloads the document
+      out = setPath(out, path, undefined);
+    }
+    return out;
   }
 
   defaultOf(path: string): unknown {
@@ -134,9 +178,13 @@ export class SettingsStore {
 
   get<T>(path: Path, fallback?: T): T {
     const v = getPath(this.doc.get(), path);
-    if (v !== undefined) return v as T;
-    if (typeof path === "string" && this.defaults.has(path)) return this.defaults.get(path) as T;
-    return fallback as T;
+    // Defaults are found by their dotted key only.
+    const key = typeof path === "string" ? path : undefined;
+    const known = key !== undefined && this.defaults.has(key);
+    // "state.*" has no schema, but its readers say what they expect.
+    const fits = known || fallback === undefined || fallback === null || typeOf(v) === typeOf(fallback);
+    if (v !== undefined && fits) return v as T;
+    return (known ? this.defaults.get(key) : fallback) as T;
   }
 
   /** Calls fn with the value of path now and whenever it changes. */
@@ -241,7 +289,7 @@ export class SettingsStore {
 
   async replace(doc: SettingsDocument): Promise<void> {
     await this.flush();
-    this.doc.set(await this.api.replaceSettings(doc));
+    this.doc.set(this.usable(await this.api.replaceSettings(doc)));
   }
 
   async resetAll(): Promise<void> {
@@ -262,7 +310,7 @@ export class SettingsStore {
     if (run !== this.reloads) return; // a newer one is on its way
     if (edits !== this.edits) return this.reload(); // changed in the meantime
     this.outdated = false;
-    this.doc.set(doc);
+    this.doc.set(this.usable(doc));
   }
 
   private unsaved(): boolean {

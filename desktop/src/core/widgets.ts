@@ -33,6 +33,8 @@ export interface WidgetSlot {
   size: WidgetSize;
 }
 
+const sizes: WidgetSize[] = ["small", "medium", "large", "full"];
+
 export function allWidgets(ctx: AppContext): WidgetDef[] {
   return ctx.modules.all().flatMap((m) => m.widgets ?? []);
 }
@@ -40,13 +42,17 @@ export function allWidgets(ctx: AppContext): WidgetDef[] {
 /**
  * Merges the stored layout with the available widgets: unknown ids
  * (from removed modules) are dropped, new widgets are appended with
- * their defaults.
+ * their defaults, which also replace what does not fit in a slot.
  */
-export function resolveLayout(available: WidgetDef[], stored: WidgetSlot[] | undefined): WidgetSlot[] {
-  const known = new Map(available.map((w) => [w.id, w]));
-  const out = (stored ?? []).filter((s) => known.has(s.id));
+export function resolveLayout(available: WidgetDef[], stored: (Partial<WidgetSlot> | null)[] | undefined): WidgetSlot[] {
+  const slot = (w: WidgetDef, s?: Partial<WidgetSlot> | null): WidgetSlot => ({
+    id: w.id,
+    enabled: typeof s?.enabled === "boolean" ? s.enabled : (w.enabledByDefault ?? true),
+    size: sizes.find((x) => x === s?.size) ?? w.size ?? "medium",
+  });
+  const out = (stored ?? []).flatMap((s) => available.filter((w) => w.id === s?.id).map((w) => slot(w, s)));
   for (const w of available) {
-    if (!out.some((s) => s.id === w.id)) out.push({ id: w.id, enabled: w.enabledByDefault ?? true, size: w.size ?? "medium" });
+    if (!out.some((s) => s.id === w.id)) out.push(slot(w));
   }
   return out;
 }
