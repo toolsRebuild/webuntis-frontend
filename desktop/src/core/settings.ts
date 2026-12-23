@@ -2,12 +2,19 @@ import { ApiError, type ApiClient } from "./api/client";
 import type { SettingsDocument } from "./api/types";
 import { Signal, type ReadSignal, type Unsubscribe } from "./reactive";
 
-type Path = string; // dot separated, e.g. "ui.theme.accent"
+/** Dot separated, e.g. "ui.theme.accent". A list of keys is taken as it is,
+ * for keys that can contain a dot themselves, such as subject codes. */
+type Path = string | readonly string[];
 
+const keysOf = (path: Path): readonly string[] => (typeof path === "string" ? path.split(".") : path);
+
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+
+/** Only finds what is stored: "constructor" or "__proto__" exist on every object. */
 export function getPath(doc: unknown, path: Path): unknown {
   let cur = doc;
-  for (const key of path.split(".")) {
-    if (cur === null || typeof cur !== "object") return undefined;
+  for (const key of keysOf(path)) {
+    if (cur === null || typeof cur !== "object" || !Object.hasOwn(cur, key)) return undefined;
     cur = (cur as Record<string, unknown>)[key];
   }
   return cur;
@@ -15,7 +22,7 @@ export function getPath(doc: unknown, path: Path): unknown {
 
 /** Builds the nested merge patch {a: {b: value}} for "a.b". */
 export function patchFor(path: Path, value: unknown): SettingsDocument {
-  const keys = path.split(".");
+  const keys = keysOf(path);
   const root: SettingsDocument = {};
   let cur = root;
   keys.forEach((k, i) => {
@@ -27,10 +34,10 @@ export function patchFor(path: Path, value: unknown): SettingsDocument {
 
 function setPath(doc: SettingsDocument, path: Path, value: unknown): SettingsDocument {
   const out = structuredClone(doc);
-  const keys = path.split(".");
+  const keys = keysOf(path);
   let cur = out as Record<string, unknown>;
   keys.slice(0, -1).forEach((k) => {
-    if (typeof cur[k] !== "object" || cur[k] === null) cur[k] = {};
+    if (!Object.hasOwn(cur, k) || typeof cur[k] !== "object" || cur[k] === null) cur[k] = {};
     cur = cur[k] as Record<string, unknown>;
   });
   const last = keys[keys.length - 1];
@@ -45,10 +52,18 @@ function combinePatches(a: SettingsDocument, b: SettingsDocument): SettingsDocum
   const out = structuredClone(a);
   for (const [k, v] of Object.entries(b)) {
     const cur = out[k];
-    const isObj = (x: unknown) => !!x && typeof x === "object" && !Array.isArray(x);
-    out[k] = isObj(v) && isObj(cur) ? combinePatches(cur as SettingsDocument, v as SettingsDocument) : v;
+    out[k] = isObj(v) && isObj(cur) ? combinePatches(cur, v) : v;
   }
   return out;
+}
+
+/** Whether patch deletes something that next puts an object back into. One
+ * patch cannot say both: the backend would merge into what is still there. */
+function revives(patch: SettingsDocument, next: SettingsDocument): boolean {
+  return Object.entries(next).some(([k, v]) => {
+    const cur = patch[k];
+    return isObj(v) && (cur === null || (isObj(cur) && revives(cur, v)));
+  });
 }
 
 /**
@@ -71,7 +86,7 @@ const message = (err: unknown): string => (err instanceof Error ? err.message : 
  */
 export class SettingsStore {
   private readonly doc = new Signal<SettingsDocument>({});
-  private readonly defaults = new Map<Path, unknown>();
+  private readonly defaults = new Map<string, unknown>();
   private pending: SettingsDocument = {};
   /** Batches that still have to be sent, oldest first. */
   private unsent: SettingsDocument[] = [];
@@ -104,11 +119,11 @@ export class SettingsStore {
     return this.doc;
   }
 
-  registerDefault(path: Path, value: unknown): void {
+  registerDefault(path: string, value: unknown): void {
     this.defaults.set(path, value);
   }
 
-  defaultOf(path: Path): unknown {
+  defaultOf(path: string): unknown {
     return this.defaults.get(path);
   }
 
@@ -120,7 +135,7 @@ export class SettingsStore {
   get<T>(path: Path, fallback?: T): T {
     const v = getPath(this.doc.get(), path);
     if (v !== undefined) return v as T;
-    if (this.defaults.has(path)) return this.defaults.get(path) as T;
+    if (typeof path === "string" && this.defaults.has(path)) return this.defaults.get(path) as T;
     return fallback as T;
   }
 
@@ -140,7 +155,9 @@ export class SettingsStore {
   set(path: Path, value: unknown): void {
     this.edits++;
     this.doc.set(setPath(this.doc.get(), path, value));
-    this.pending = combinePatches(this.pending, patchFor(path, value ?? null));
+    const patch = patchFor(path, value ?? null);
+    if (revives(this.pending, patch)) void this.flush();
+    this.pending = combinePatches(this.pending, patch);
     clearTimeout(this.timer);
     this.timer = setTimeout(() => void this.flush(), 250);
   }
