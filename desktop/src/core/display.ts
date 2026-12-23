@@ -155,13 +155,14 @@ export class Display {
     const dropped = changes.filter((c) => c.kind === "lesson-dropped");
     const gone = dropped.filter((d) => shown(d) && !added.some((a) => sameLesson(a, d)));
     const came = added.filter((a) => shown(a) && !dropped.some((d) => sameLesson(a, d)));
-    // A hidden lesson in the place of a shown one, unless another shown one
-    // took all of that time as well.
+    // A hidden lesson in the place of a shown one, unless as many shown ones
+    // took all of that time as are gone.
+    const count = (list: Change[], a: Change, d: Change) => list.filter((c) => covers(c, a, d)).length;
     const replacing = added.filter(
       (a) =>
         allowed(a) &&
         !dropped.some((d) => sameLesson(a, d)) &&
-        gone.some((d) => overlap(a, d) && !came.some((other) => covers(other, a, d))),
+        gone.some((d) => overlap(a, d) && count(came, a, d) < count(gone, a, d)),
     );
     // A cancellation with an info text also drops the lesson without it. When
     // the user does not want to hear of the one, the other says nothing new.

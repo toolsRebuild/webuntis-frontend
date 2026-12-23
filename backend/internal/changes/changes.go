@@ -4,6 +4,7 @@
 package changes
 
 import (
+	"slices"
 	"sort"
 	"strings"
 
@@ -94,7 +95,7 @@ func diffLessons(inBoth func(string) bool, old, cur *domain.Snapshot) []Change {
 	group(cur.Lessons, after)
 	group(old.Lessons, before)
 
-	var out []Change
+	var out, rests []Change
 	for _, k := range keys {
 		match := pairLessons(before[k], after[k])
 		used := make([]bool, len(before[k]))
@@ -110,6 +111,11 @@ func diffLessons(inBoth func(string) bool, old, cur *domain.Snapshot) []Change {
 			}
 			used[match[i]] = true
 			prev := before[k][match[i]]
+			if l.End != "" && l.End < prev.End {
+				rest := lessonChange(prev)
+				rest.Kind, rest.Start = LessonDropped, l.End
+				rests = append(rests, rest)
+			}
 			switch {
 			case l.Cancelled && !prev.Cancelled:
 				c.Kind = Cancelled
@@ -130,6 +136,16 @@ func diffLessons(inBoth func(string) bool, old, cur *domain.Snapshot) []Change {
 				c.Kind = LessonDropped
 				out = append(out, c)
 			}
+		}
+	}
+	// A lesson that only ends earlier is no change of its own (on days with
+	// short lessons they all do), but one whose second half went to another
+	// lesson has lost that half.
+	for _, rest := range rests {
+		if slices.ContainsFunc(out, func(c Change) bool {
+			return c.Kind == LessonAdded && c.Date == rest.Date && c.Start < rest.End && rest.Start < c.End
+		}) {
+			out = append(out, rest)
 		}
 	}
 	return out

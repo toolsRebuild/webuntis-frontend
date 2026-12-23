@@ -3,6 +3,7 @@ package changes
 import (
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/seesee010/webuntis-frontend/backend/internal/domain"
@@ -100,6 +101,37 @@ func TestChangesCarryTheStateOfTheLesson(t *testing.T) {
 	// and the other way round, once the lesson takes place after all
 	if c := kinds(Diff(cancelled, planned))[LessonDropped]; !c.Cancelled || !c.Removed || c.End != "08:50" {
 		t.Errorf("dropped: got %+v, want it cancelled and removed, until 08:50", c)
+	}
+}
+
+func TestLessonLosesItsSecondHalf(t *testing.T) {
+	at := func(start, end, subj string) domain.Lesson {
+		l := lesson("2026-10-05", start, subj, "AMB", "R101")
+		l.End = end
+		return l
+	}
+	other := at("08:55", "09:40", "REL")
+	other.Date = "2026-10-06"
+	for _, tc := range []struct {
+		name string
+		cur  []domain.Lesson
+		want string
+	}{
+		{"to another lesson", []domain.Lesson{at("08:00", "08:45", "MATH"), at("08:55", "09:40", "REL")}, "lesson-dropped MATH 08:45-09:40, lesson-added REL 08:55-09:40"},
+		{"to nobody, as on a day with short lessons", []domain.Lesson{at("08:00", "08:45", "MATH"), at("09:40", "10:30", "REL")}, "lesson-added REL 09:40-10:30"},
+		{"and there is a new one on another day", []domain.Lesson{at("08:00", "08:45", "MATH"), other}, "lesson-added REL 08:55-09:40"},
+		{"nothing, there is only a parallel one", []domain.Lesson{at("08:00", "09:40", "MATH"), at("08:55", "09:40", "REL")}, "lesson-added REL 08:55-09:40"},
+		{"nothing, its end is not known", []domain.Lesson{at("08:00", "", "MATH"), at("08:55", "09:40", "REL")}, "lesson-added REL 08:55-09:40"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var got []string
+			for _, c := range Diff(snap("2026-10-05", "2026-10-09", at("08:00", "09:40", "MATH")), snap("2026-10-05", "2026-10-09", tc.cur...)) {
+				got = append(got, c.Kind+" "+c.Subject+" "+c.Start+"-"+c.End)
+			}
+			if s := strings.Join(got, ", "); s != tc.want {
+				t.Errorf("got %q, want %q", s, tc.want)
+			}
+		})
 	}
 }
 
