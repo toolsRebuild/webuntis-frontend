@@ -236,6 +236,15 @@ func run() error {
 	if err := lock.Tell(instance.Info{Version: version}); err != nil {
 		log.Warn("another start will not see this one", "err", err)
 	}
+	if *watchStdin {
+		// The shell must not hand out this address any more, although untisd
+		// still waits for open requests. It may be gone itself: then the write
+		// must fail instead of ending untisd.
+		context.AfterFunc(ctx, func() {
+			signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
+			fmt.Println("stopping")
+		})
+	}
 	log.Info("listening", "addr", ln.Addr().String(), "settings", path, "provider", svc.Status().Provider)
 	closeLink := func() {}
 	if *dev && !*web {

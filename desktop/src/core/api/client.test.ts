@@ -75,7 +75,7 @@ describe("ApiClient", () => {
       static all: Source[] = [];
       listeners: Record<string, (m: MessageEvent<string>) => void> = {};
       onopen = () => {};
-      onerror = () => {};
+      onerror: (ev?: Event) => void = () => {};
       close = vi.fn();
       constructor(readonly url: string) {
         Source.all.push(this);
@@ -136,6 +136,18 @@ describe("ApiClient", () => {
       expect(reload).not.toHaveBeenCalled();
     });
 
+    it("stays connected when untisd reports an error", async () => {
+      const app = new ApiClient({ baseUrl: "http://127.0.0.1:1", token: "old" });
+      const got: unknown[] = [];
+      app.events((ev) => got.push(ev), (connected) => got.push(connected));
+      const event = new MessageEvent<string>("error", { data: '{"type":"error"}' });
+      Source.all[0].listeners.error(event); // the browser calls both
+      Source.all[0].onerror(event);
+      await pass(5_000);
+      expect(got).toEqual([{ type: "error" }]);
+      expect(Source.all[0].close).not.toHaveBeenCalled();
+    });
+
     it("does not try again and again without a pause", async () => {
       start();
       Source.all[0].onerror();
@@ -172,13 +184,6 @@ describe("ApiClient", () => {
       ready({ port: 2, token: "new", version: "dev" });
       await login;
       expect((fetch.mock.lastCall as unknown as [string])[0]).toBe("http://127.0.0.1:2/api/setup/login");
-    });
-
-    it("tells the shell which connection it lost, which may be about to end", async () => {
-      start();
-      Source.all[0].onerror();
-      await pass(200);
-      expect(shell).toHaveBeenCalledWith("backend_info", { lost: "old" }, undefined);
     });
 
     it("gives up a request that the old address never answers", async () => {
@@ -249,6 +254,11 @@ describe("ApiClient", () => {
   it("does not take an answer that was cut off for a success", async () => {
     vi.stubGlobal("fetch", async () => ({ ok: true, json: () => Promise.reject(new Error("cut off")) }));
     expect(await client.status().catch((err) => err.message)).toBe("backend not reachable: cut off");
+  });
+
+  it("keeps the status of an error without a JSON body", async () => {
+    vi.stubGlobal("fetch", async () => ({ ok: false, status: 502, statusText: "Bad Gateway", json: () => Promise.reject(new Error("no JSON")) }));
+    expect(await client.status().catch((err) => [err.message, err.status])).toEqual(["Bad Gateway", 502]);
   });
 
   it("turns error bodies into ApiErrors", async () => {

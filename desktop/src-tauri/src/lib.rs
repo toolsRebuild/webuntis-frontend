@@ -106,27 +106,15 @@ struct Process {
     closing: bool,
 }
 
-/// How long a page that lost its connection waits for another backend. One that
-/// is told to stop closes its port first, but ends only after its open requests.
-const END_TIMEOUT: Duration = Duration::from_secs(10);
-
 /// Returns the backend connection details, waiting for the sidecar to
-/// start if necessary. `lost` is the token of a connection that broke.
+/// start if necessary.
 #[tauri::command]
-async fn backend_info(state: State<'_, Backend>, lost: Option<String>) -> Result<BackendInfo, String> {
-    connection(&state.info, lost).await
-}
-
-async fn connection(info: &watch::Sender<Option<Handshake>>, lost: Option<String>) -> Handshake {
-    let mut rx = info.subscribe();
-    let other = |v: &Option<Handshake>| match v {
-        None => false,
-        Some(Ok(info)) => lost.as_ref() != Some(&info.token),
-        Some(Err(_)) => true,
-    };
-    // A connection can also break although the backend goes on.
-    let _ = tokio::time::timeout(END_TIMEOUT, rx.wait_for(other)).await;
-    let res = rx.wait_for(|v| v.is_some()).await.map_err(|_| "backend stopped before it was ready".to_string())?;
+async fn backend_info(state: State<'_, Backend>) -> Result<BackendInfo, String> {
+    let mut rx = state.info.subscribe();
+    let res = rx
+        .wait_for(|v| v.is_some())
+        .await
+        .map_err(|_| "backend stopped before it was ready".to_string())?;
     res.clone().expect("checked by wait_for")
 }
 
@@ -179,19 +167,17 @@ where
     let mut crashes = Vec::new();
     let mut worked = false;
     loop {
-        let reason = match run().await {
+        let why = match run().await {
             Exit::Closing => return None,
             Exit::Early(err) if !worked => return Some(err),
-            Exit::Early(err) => Some(err), // it can work again, for example with more memory
-            Exit::Crashed(reason) => reason,
+            Exit::Early(err) => err, // it can work again, for example with more memory
+            Exit::Crashed(Some(reason)) => format!("untisd keeps stopping: {reason}"),
+            Exit::Crashed(None) => "untisd keeps stopping".into(),
         };
         worked = true;
         info.send_replace(None); // whoever asks waits for the next start
         let Some(delay) = restart_delay(&mut crashes, Instant::now()) else {
-            return Some(match reason {
-                Some(reason) => format!("untisd keeps stopping: {reason}"),
-                None => "untisd keeps stopping".into(),
-            });
+            return Some(why);
         };
         tokio::time::sleep(delay).await;
     }
@@ -248,6 +234,9 @@ async fn run_backend(app: &tauri::AppHandle) -> Exit {
                     None => {}
                 }
             }
+            // It says that it is stopping. Its port is closed from now on, but it
+            // still waits for open requests: nobody may get its address any more.
+            CommandEvent::Stdout(_) => _ = state.info.send_replace(None),
             CommandEvent::Stderr(bytes) => {
                 let text = String::from_utf8_lossy(&bytes);
                 eprint!("{text}");
@@ -450,47 +439,7 @@ mod tests {
         let early = || Exit::Early("out of memory".into());
         assert_eq!(supervised(Duration::ZERO, [crash(), early(), Exit::Closing]).0, None);
         let (result, _) = supervised(Duration::ZERO, [crash(), early(), early(), early(), early(), early()]);
-        assert_eq!(result.as_deref(), Some("untisd keeps stopping: out of memory"));
-    }
-
-    /// What a page gets that lost the connection with the token "old", while
-    /// the backend changes like this, one second each.
-    fn after_loss(changes: Vec<Option<Handshake>>) -> (Result<String, String>, Duration) {
-        let info = std::sync::Arc::new(watch::Sender::new(Some(Ok(backend("old")))));
-        timed(async {
-            let sender = info.clone();
-            tokio::spawn(async move {
-                for c in changes {
-                    tokio::time::sleep(Duration::from_secs(1)).await;
-                    sender.send_replace(c);
-                }
-            });
-            connection(&info, Some("old".into())).await.map(|b| b.token)
-        })
-    }
-
-    #[test]
-    fn a_page_waits_for_the_next_backend_while_the_old_one_ends() {
-        assert_eq!(after_loss(vec![None, Some(Ok(backend("new")))]), (Ok("new".into()), Duration::from_secs(2)));
-        assert_eq!(after_loss(vec![None, Some(Err("given up".into()))]), (Err("given up".into()), Duration::from_secs(2)));
-    }
-
-    #[test]
-    fn a_page_goes_on_when_the_backend_never_ended() {
-        assert_eq!(after_loss(vec![]), (Ok("old".into()), END_TIMEOUT));
-    }
-
-    #[test]
-    fn a_page_waits_for_a_slow_start() {
-        let changes = (0..20).map(|_| None).chain([Some(Ok(backend("new")))]).collect();
-        assert_eq!(after_loss(changes), (Ok("new".into()), Duration::from_secs(21)));
-    }
-
-    #[test]
-    fn a_new_page_gets_the_backend_at_once() {
-        let info = watch::Sender::new(Some(Ok(backend("old"))));
-        let (got, took) = timed(connection(&info, None));
-        assert_eq!((got.unwrap().token, took), ("old".into(), Duration::ZERO));
+        assert_eq!(result.as_deref(), Some("out of memory"));
     }
 
     #[test]
