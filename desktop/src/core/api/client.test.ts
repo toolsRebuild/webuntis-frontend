@@ -186,13 +186,6 @@ describe("ApiClient", () => {
       expect((fetch.mock.lastCall as unknown as [string])[0]).toBe("http://127.0.0.1:2/api/setup/login");
     });
 
-    it("tells the shell which connection it lost, which may be about to end", async () => {
-      start();
-      Source.all[0].onerror();
-      await pass(200);
-      expect(shell).toHaveBeenCalledWith("backend_info", { lost: "old" }, undefined);
-    });
-
     it("gives up a request that the old address never answers", async () => {
       const fetch = vi.fn((_: string, init: RequestInit) => new Promise((_, reject) => init.signal!.addEventListener("abort", () => reject(init.signal!.reason))));
       vi.stubGlobal("fetch", fetch);
@@ -261,6 +254,11 @@ describe("ApiClient", () => {
   it("does not take an answer that was cut off for a success", async () => {
     vi.stubGlobal("fetch", async () => ({ ok: true, json: () => Promise.reject(new Error("cut off")) }));
     expect(await client.status().catch((err) => err.message)).toBe("backend not reachable: cut off");
+  });
+
+  it("keeps the status of an error without a JSON body", async () => {
+    vi.stubGlobal("fetch", async () => ({ ok: false, status: 502, statusText: "Bad Gateway", json: () => Promise.reject(new Error("no JSON")) }));
+    expect(await client.status().catch((err) => [err.message, err.status])).toEqual(["Bad Gateway", 502]);
   });
 
   it("turns error bodies into ApiErrors", async () => {

@@ -83,6 +83,8 @@ cmd/untisd ──▶ api ──▶ service ──▶ provider ──┬──▶
 
 On start `untisd` prints `{"port", "token", "version"}` as its first line. The
 Tauri shell reads it and passes it to the frontend (`backend_info` command).
+When `untisd` is told to stop, it prints `stopping`, because it still waits
+for open requests then, and the shell must not hand out its address any more.
 When `untisd` crashes, the shell starts it again, always with a new address
 and token, because any other program could listen at the old one. The page
 asks for them when it loses the connection (`ApiClient.events`) and goes on
