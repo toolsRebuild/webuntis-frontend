@@ -29,6 +29,10 @@ const maxKeepalive = 64 * 1024;
 const reconnectFirst = 200;
 const reconnectNext = 3_000;
 
+function message(err: unknown): string {
+  return err instanceof Error ? err.message : String(err); // the shell rejects with a text
+}
+
 /** An error answered by the backend (or a failed request). */
 export class ApiError extends Error implements ErrorInfo {
   constructor(
@@ -44,11 +48,12 @@ export class ApiError extends Error implements ErrorInfo {
 /** Resolves the backend connection: through the Tauri shell inside the
  * desktop app, from the page itself in the web edition (served by
  * `untisd -web`), or the fixed `untisd -dev` address while developing in a
- * browser. In a browser the token comes from the link untisd printed. */
-export async function discoverConnection(): Promise<Connection> {
+ * browser. In a browser the token comes from the link untisd printed. lost is
+ * the token of a connection that broke, see backend_info in the shell. */
+export async function discoverConnection(lost?: string): Promise<Connection> {
   if ("__TAURI_INTERNALS__" in window) {
     const { invoke } = await import("@tauri-apps/api/core");
-    const info = await invoke<{ port: number; token: string; version: string }>("backend_info");
+    const info = await invoke<{ port: number; token: string; version: string }>("backend_info", { lost });
     return { baseUrl: `http://127.0.0.1:${info.port}`, token: info.token, version: info.version };
   }
   const env = import.meta.env;
@@ -72,10 +77,13 @@ export class ApiClient {
 
   constructor(private conn: Connection) {}
 
-  /** Asks the shell for the address of the untisd that runs now. */
+  /**
+   * Asks the shell for the address of the untisd that runs now. It waits a while
+   * if that is still the one we lost, which may be about to end.
+   */
   private async findAgain(wait: number): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, wait));
-    const conn = await discoverConnection();
+    const conn = await discoverConnection(this.conn.token);
     if (conn.token === this.conn.token) return; // it was never gone
     this.conn = conn;
     this.left.abort();
@@ -104,9 +112,12 @@ export class ApiClient {
         signal,
       });
     } catch (err) {
-      throw new ApiError("network", `backend not reachable: ${err instanceof Error ? err.message : String(err)}`);
+      throw new ApiError("network", `backend not reachable: ${message(err)}`);
     }
-    const data = await res.json().catch(() => null);
+    const data = await res.json().catch((err) => {
+      if (res.ok) throw new ApiError("network", `backend not reachable: ${message(err)}`); // cut off
+      return null;
+    });
     if (signal.aborted) throw new ApiError("network", "backend not reachable: it was started again");
     if (!res.ok) {
       const e = (data as { error?: { kind?: ErrorKind; message?: string } } | null)?.error;
