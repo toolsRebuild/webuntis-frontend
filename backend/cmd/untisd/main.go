@@ -222,7 +222,7 @@ func run() error {
 		fmt.Fprintln(os.Stderr, "untisd: with 'make dev' running, open", pageLink(devPage, *token))
 	}
 	if *web {
-		link := pageLink(fmt.Sprintf("http://127.0.0.1:%d/", ln.Addr().(*net.TCPAddr).Port), *token)
+		link := pageLink(webBase(ln.Addr()), *token)
 		fmt.Fprintln(os.Stderr, "untisd: web interface at", link)
 		fmt.Fprintln(os.Stderr, "untisd: keep this address to yourself, it gives access to your data")
 		if !*noBrowser {

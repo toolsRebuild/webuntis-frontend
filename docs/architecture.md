@@ -96,8 +96,8 @@ Whoever has the token can change `backend.cli.binary` and thereby run any
 program as the user, and every user of the machine can connect to
 127.0.0.1. So the pages of the web edition (`internal/webui`) never
 contain the token, and `-dev` has no fixed one. The browser gets it from
-the link `untisd` prints, `http://127.0.0.1:PORT/#token=…`, and keeps it in localStorage
-(`core/api/token.ts`):
+the link `untisd` prints, by default `http://127.0.0.1:PORT/#token=…`, and
+keeps it in localStorage (`core/api/token.ts`):
 
 - The part after `#` is not sent to the server.
 - The browser is started with a private temporary file that leads to the
