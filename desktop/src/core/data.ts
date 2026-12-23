@@ -51,6 +51,8 @@ export class DataService {
   private shownFresh = 0;
   private failed = 0;
   private moved = 0;
+  private switched = 0;
+  private source?: string;
   private running = 0;
   /** The days of the last overview, also after the data source has changed. */
   private lastDays?: Partial<Snapshot["meta"]>;
@@ -103,8 +105,11 @@ export class DataService {
             break;
           case "provider":
             this.invalidate();
-            // Answers still on their way can come from the old provider.
-            this.shown = this.shownFresh = ++this.started;
+            // Answers still on their way can come from the old source or, as
+            // untisd starts those loads over, from the new one: see show().
+            this.shown = this.shownFresh = 0;
+            this.switched = this.moved = ++this.started;
+            this.source = (ev.data as { provider?: string } | undefined)?.provider;
             this.overviewSig.set(null);
             void this.loadStatus();
             break;
@@ -165,6 +170,7 @@ export class DataService {
   /** Shows the answer to load n, unless a newer one is there. */
   private show(n: number, fresh: boolean, snap: Snapshot): void {
     if (this.outdated(n, fresh)) return;
+    if (n < this.switched && snap.meta.provider !== this.source) return; // of the old source
     const now = this.overviewSig.get()?.meta;
     if (n < this.shown && now && !sameDays(snap.meta, now)) return; // for the old days
     this.shown = Math.max(this.shown, n);
