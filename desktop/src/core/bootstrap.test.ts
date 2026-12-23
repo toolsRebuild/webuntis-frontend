@@ -60,10 +60,38 @@ describe("createApp", () => {
     const shown = ctx.toasts.items.get().map((t) => t.id);
     expect(shown).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(10_000);
-    expect(ctx.toasts.items.get().map((t) => t.id)).toEqual(shown);
+    expect(ctx.toasts.items.get().map((t) => [t.id, t.body])).toEqual([[shown[0], "write .settings-1.json: no space left on device"]]);
     ctx.toasts.dismiss(shown[0]);
     await vi.advanceTimersByTimeAsync(60_000);
     expect(ctx.toasts.items.get()).toEqual([]);
+    vi.useRealTimers();
+  });
+
+  it("shows why saving fails now, not why it failed first", async () => {
+    vi.useFakeTimers();
+    const api = fakeApi(snapshot(), {});
+    vi.mocked(api.patchSettings)
+      .mockRejectedValueOnce(new ApiError("network", "backend not reachable"))
+      .mockRejectedValue(new ApiError("unauthorized", "missing or wrong token", 401));
+    const ctx = await createApp(api, []);
+    ctx.settings.set("a", 1);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(ctx.toasts.items.get().map((t) => t.body)).toEqual(["missing or wrong token"]);
+    vi.useRealTimers();
+  });
+
+  it("tells the user again in the next outage", async () => {
+    vi.useFakeTimers();
+    const api = fakeApi(snapshot(), {});
+    const ctx = await createApp(api, []);
+    for (const reason of ["first", "second"]) {
+      vi.mocked(api.patchSettings).mockRejectedValueOnce(new ApiError("network", reason));
+      ctx.settings.set("a", reason);
+      await vi.advanceTimersByTimeAsync(300);
+      expect(ctx.toasts.items.get().map((t) => t.body)).toEqual([reason]);
+      await vi.advanceTimersByTimeAsync(3_000); // saved
+      expect(ctx.toasts.items.get()).toEqual([]);
+    }
     vi.useRealTimers();
   });
 

@@ -38,9 +38,14 @@ export async function createApp(api: ApiClient, modules: ModuleDef[]): Promise<A
   // The views show a change before it is saved, so tell when that fails, for
   // as long as it does.
   let warning: number | undefined;
+  let last = "";
   settings.failing.subscribe((reason) => {
     if (reason !== null) {
-      // The reason can differ a little each time. That is no new message.
+      // With a full disk each attempt names another temporary file. That is no
+      // news, and screen readers would read it out again.
+      const same = reason.replace(/\d+/g, "") === last.replace(/\d+/g, "");
+      if (warning !== undefined && !same) ctx.toasts.update(warning, reason);
+      last = reason;
       warning ??= ctx.toasts.show("warning", ctx.i18n.t("Settings could not be saved, trying again"), reason, 0);
       return;
     }
