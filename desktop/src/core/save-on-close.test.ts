@@ -17,14 +17,40 @@ afterEach(() => {
 });
 
 describe("saveOnClose", () => {
-  it("sends a change made right before the page is closed", async () => {
-    const patch = vi.fn(async () => ({}));
+  it.each(["web edition", "desktop app"])("sends a change made right before the page goes away: %s", async (edition) => {
+    if (edition === "desktop app") Object.assign(window, { __TAURI_INTERNALS__: {} }); // a reload
+    const patch = vi.fn(async (_: unknown) => ({}));
+    const s = store(patch);
+    await saveOnClose(s);
+    s.set("a", 1);
+    void s.flush();
+    s.set("b", 2);
+    window.dispatchEvent(new Event("pagehide"));
+    // at once, although the first one has no answer yet: nothing runs later
+    expect(patch.mock.calls).toEqual([[{ a: 1 }], [{ b: 2 }]]);
+    await s.flush();
+  });
+
+  it("sends a change whose save failed before", async () => {
+    const patch = vi.fn(async (_: unknown) => ({})).mockRejectedValueOnce(new Error("down"));
+    const s = store(patch);
+    await saveOnClose(s);
+    s.set("a", 1);
+    await s.flush().catch(() => undefined);
+    window.dispatchEvent(new Event("pagehide"));
+    expect(patch.mock.calls).toEqual([[{ a: 1 }], [{ a: 1 }]]);
+    await s.flush();
+  });
+
+  it("sends it again if the page stays, because nobody saw the answer", async () => {
+    vi.useFakeTimers();
+    const patch = vi.fn(async (_: unknown) => ({}));
     const s = store(patch);
     await saveOnClose(s);
     s.set("a", 1);
     window.dispatchEvent(new Event("pagehide"));
-    expect(patch).toHaveBeenCalledWith({ a: 1 }); // at once, nothing runs later
-    await s.flush();
+    await vi.advanceTimersByTimeAsync(250);
+    expect(patch.mock.calls).toEqual([[{ a: 1 }], [{ a: 1 }]]);
   });
 
   it("keeps the window of the desktop app open until everything is saved", async () => {

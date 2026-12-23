@@ -26,6 +26,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"runtime"
+	"sync"
 	"syscall"
 	"time"
 
@@ -187,8 +188,19 @@ func run() error {
 
 	srv := &http.Server{
 		Handler: handler, ReadHeaderTimeout: 10 * time.Second,
-		// Stopping ends the event streams and the CLI calls of requests.
+		// Stopping ends the event streams.
 		BaseContext: func(net.Listener) context.Context { return ctx },
+	}
+	var unused sync.Map // connections without a request so far
+	srv.ConnState = func(c net.Conn, state http.ConnState) {
+		if state == http.StateNew {
+			unused.Store(c, nil)
+			if ctx.Err() != nil { // accepted while stopping
+				_ = c.Close()
+			}
+			return
+		}
+		unused.Delete(c)
 	}
 
 	hello, _ := json.Marshal(map[string]any{
@@ -236,6 +248,8 @@ func run() error {
 	}
 	shutdown, cancel := context.WithTimeout(context.Background(), grace)
 	defer cancel()
+	// Browsers open spare connections, which Shutdown would wait for.
+	unused.Range(func(c, _ any) bool { _ = c.(net.Conn).Close(); return true })
 	err = srv.Shutdown(shutdown)
 	if !restarting {
 		return err

@@ -20,7 +20,8 @@ export interface Connection {
   version?: string;
 }
 
-/** Browsers refuse a larger body for a request that outlives its page. */
+/** Browsers refuse more than this for all requests together that outlive their
+ * page. Only the size of a single one is checked here. */
 const maxKeepalive = 64 * 1024;
 
 /** An error answered by the backend (or a failed request). */
@@ -74,7 +75,7 @@ export class ApiClient {
           ...(json !== undefined ? { "Content-Type": "application/json" } : {}),
         },
         body: json,
-        keepalive: survive && this.conn.baseUrl === location.origin && new Blob([json ?? ""]).size <= maxKeepalive,
+        keepalive: survive && new Blob([json ?? ""]).size <= maxKeepalive,
       });
     } catch (err) {
       throw new ApiError("network", `backend not reachable: ${(err as Error).message}`);
