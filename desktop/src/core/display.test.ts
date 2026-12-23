@@ -140,6 +140,8 @@ describe("visibleChanges", () => {
       ["stay quiet when a shown one takes the time of the shorter one", hideRel, [{ ...added("REL"), end: "09:45" }, { ...dropped("MATH"), end: "08:50" }, { ...added("ENG"), end: "08:50" }], ["lesson-dropped", "lesson-added"]],
       ["tell that a hidden one replaces one of two parallel lessons", hideRel, [added("REL"), added("GEO"), dropped("MATH"), dropped("ENG")], ["lesson-added", "lesson-added", "lesson-dropped", "lesson-dropped"]],
       ["tell that a hidden one takes the second half of a double lesson", hideRel, [{ ...dropped("MATH"), start: "08:45", end: "09:40" }, { ...added("REL"), start: "08:55", end: "09:40" }], ["lesson-dropped", "lesson-added"]],
+      ["tell that a hidden one replaces one of two parallel lessons of the same subject", hideRel, [added("MATH"), added("REL"), dropped("MATH"), dropped("MATH")], ["lesson-added", "lesson-added", "lesson-dropped", "lesson-dropped"]],
+      ["count a second shown one of the same subject as new", hideRel, [added("ENG"), added("ENG"), added("REL"), dropped("ENG"), dropped("MATH")], ["lesson-added", "lesson-added", "lesson-dropped", "lesson-dropped"]],
       ["stay quiet about later changes of the hidden one", hideRel, [{ ...at, kind: "room-change", subjects: [{ short: "REL", replaces: "MATH" }] }], []],
     ])("%s", async (_, settings, changes, want) => {
       expect((await display(settings)).visibleChanges(changes).map((c) => c.kind)).toEqual(want);

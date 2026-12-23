@@ -140,15 +140,26 @@ func diffLessons(inBoth func(string) bool, old, cur *domain.Snapshot) []Change {
 	}
 	// A lesson that only ends earlier is no change of its own (on days with
 	// short lessons they all do), but one whose second half went to another
-	// lesson has lost that half.
+	// subject has lost that half.
+	found := out
 	for _, rest := range rests {
-		if slices.ContainsFunc(out, func(c Change) bool {
-			return c.Kind == LessonAdded && c.Date == rest.Date && c.Start < rest.End && rest.Start < c.End
+		if slices.ContainsFunc(found, func(c Change) bool {
+			return c.Kind == LessonAdded && c.Subject != rest.Subject && c.Date == rest.Date &&
+				c.Start < rest.End && rest.Start < c.End && !wasThere(c, found)
 		}) {
 			out = append(out, rest)
 		}
 	}
 	return out
+}
+
+// wasThere reports whether the added lesson was there before at about the same
+// time and only ends earlier now, as on a day with short lessons.
+func wasThere(added Change, all []Change) bool {
+	return slices.ContainsFunc(all, func(c Change) bool {
+		return c.Kind == LessonDropped && c.Subject == added.Subject && c.Date == added.Date &&
+			c.Start < added.End && added.End < c.End
+	})
 }
 
 // lessonChange is a change of l, still without its kind.

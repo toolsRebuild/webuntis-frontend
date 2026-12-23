@@ -153,8 +153,11 @@ export class Display {
 
     const added = changes.filter((c) => c.kind === "lesson-added");
     const dropped = changes.filter((c) => c.kind === "lesson-dropped");
-    const gone = dropped.filter((d) => shown(d) && !added.some((a) => sameLesson(a, d)));
-    const came = added.filter((a) => shown(a) && !dropped.some((d) => sameLesson(a, d)));
+    // Without its partner. Each makes up for one parallel lesson of its subject.
+    const alone = (list: Change[], partners: Change[]) =>
+      list.filter((c, i) => list.slice(0, i).filter((x) => sameLesson(x, c)).length >= partners.filter((x) => sameLesson(x, c)).length);
+    const gone = alone(dropped, added).filter(shown);
+    const came = alone(added, dropped).filter(shown);
     // A hidden lesson in the place of a shown one, unless as many shown ones
     // took all of that time as are gone.
     const count = (list: Change[], a: Change, d: Change) => list.filter((c) => covers(c, a, d)).length;
