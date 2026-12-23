@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Display, autoColor, elementName } from "./display";
-import type { Change, ChangeKind } from "./api/types";
+import type { Change, ChangeKind, Slot } from "./api/types";
 import { testContext } from "@/test/ctx";
 import { lesson, snapshot } from "@/test/fixtures";
 import subjects from "@/modules/subjects";
@@ -102,45 +102,101 @@ describe("visibleChanges", () => {
   });
 
   describe("when the subject of a lesson changes", () => {
-    const at = { date: "2026-10-05", start: "08:00" };
-    const dropped = (...subjects: string[]): Change => ({ ...at, ...change("lesson-dropped", ...subjects) });
-    const added = (...subjects: string[]): Change => ({ ...at, ...change("lesson-added", ...subjects) });
+    const periods = [["08:00", "08:45"], ["08:55", "09:40"], ["10:00", "10:45"], ["10:55", "11:40"]];
+    type Entry = Slot & { info: string };
+
+    /** Reads "MATH 1-2, REL 3 x, !Trip 08:00-12:00": the lessons of a day with
+     * their periods or times. x is a cancelled lesson, * a new info text and !
+     * an event, which has no subject. */
+    const day = (text: string): Entry[] =>
+      text.split(", ").filter(Boolean).map((entry) => {
+        const [name, time, mark = ""] = entry.split(" ");
+        const [from, to = from] = time.split("-");
+        const event = name.startsWith("!");
+        const codes = event ? [] : name.split("+").map((short) => ({ short, long: `${short} long` }));
+        return {
+          start: from.includes(":") ? from : periods[+from - 1][0],
+          end: to.includes(":") ? to : periods[+to - 1][1],
+          subject: event ? name : name.split("+").sort().join(),
+          subjects: codes,
+          cancelled: mark.includes("x"),
+          info: mark.replace("x", ""),
+        };
+      });
+
+    /** What untisd reports for these two days. */
+    const diff = (old: Entry[], cur: Entry[]): Change[] => {
+      const during = (l: Entry, list: Entry[]) => list.filter((o) => o.start < l.end && l.start < o.end);
+      const left = [...old];
+      const changes = (kind: ChangeKind, lessons: Entry[]) =>
+        lessons.map(({ info, ...l }): Change => ({ ...l, subjects: l.subjects ?? [], kind, date: "2026-10-05", before: during({ info, ...l }, old), now: during({ info, ...l }, cur) }));
+      const added = cur.filter((l) => {
+        const same = left.findIndex((o) => o.start === l.start && o.subject === l.subject && o.info === l.info);
+        return same < 0 || !left.splice(same, 1);
+      });
+      return [...changes("lesson-added", added), ...changes("lesson-dropped", left)];
+    };
+
     const onlyMath = { filters: { mode: "only", subjects: ["MATH"] } };
     const hideRel = { subjects: { custom: { REL: { hidden: true } } } };
+    const hideRelAndCancelled = { ...hideRel, filters: { hideCancelled: true } };
 
-    it.each<[string, Record<string, unknown>, Change[], ChangeKind[]]>([
-      ["tell that a hidden one replaces a shown one", onlyMath, [added("GEO"), dropped("MATH")], ["lesson-added", "lesson-dropped"]],
-      ["do not mix up lessons at other times", onlyMath, [{ ...added("GEO"), start: "09:00" }, dropped("MATH")], ["lesson-dropped"]],
-      ["tell a new one that is shown only once", onlyMath, [added("GEO"), added("MATH", "ART"), dropped("MATH")], ["lesson-added", "lesson-dropped"]],
-      ["stay quiet about a lesson that was hidden before as well", hideRel, [added("REL", "GEO"), dropped("REL", "ETH")], []],
-      ["tell that a longer event replaces a shown one", onlyMath, [{ ...added(), end: "10:50" }, { ...dropped("MATH"), start: "08:55", end: "09:45" }], ["lesson-added", "lesson-dropped"]],
-      ["tell it also when a parallel lesson gets an info text", hideRel, [added("REL"), added("ENG"), dropped("ENG"), dropped("MATH")], ["lesson-added", "lesson-added", "lesson-dropped", "lesson-dropped"]],
-      ["stay quiet when the shown one is only cancelled with an info text", { ...hideRel, filters: { hideCancelled: true } }, [added("REL"), { ...added("MATH"), cancelled: true }, dropped("MATH")], []],
-      ["do not mix up days", onlyMath, [{ ...added("GEO"), date: "2026-10-06" }, dropped("MATH")], ["lesson-dropped"]],
-      ["stay quiet about a cancelled replacement", { filters: { ...onlyMath.filters, hideCancelled: true } }, [{ ...added("GEO"), cancelled: true }, dropped("MATH")], ["lesson-dropped"]],
-      ["tell that a hidden lesson grows over a shown one", hideRel, [{ ...added("REL"), end: "09:45" }, dropped("MATH"), { ...dropped("REL"), start: "08:55", end: "09:45" }], ["lesson-added", "lesson-dropped"]],
-      ["tell that an event starts earlier and takes a shown one", onlyMath, [{ ...added(), end: "12:00" }, dropped("MATH"), { ...dropped(), start: "08:55", end: "12:00" }], ["lesson-added", "lesson-dropped"]],
-      ["tell that an event replaces a shown one beside another event", onlyMath, [added(), dropped(), dropped("MATH")], ["lesson-added", "lesson-dropped"]],
-      ["tell that the first half of a double lesson is replaced", hideRel, [{ ...added("REL"), end: "08:50" }, { ...dropped("MATH"), end: "09:45" }, { ...added("MATH"), start: "08:55", end: "09:45" }], ["lesson-added", "lesson-dropped", "lesson-added"]],
-      ["tell that a shown and a hidden one share the time of a double lesson", hideRel, [{ ...added("ENG"), end: "08:50" }, { ...dropped("MATH"), end: "09:45" }, { ...added("REL"), start: "08:55", end: "09:45" }], ["lesson-added", "lesson-dropped", "lesson-added"]],
-      ["tell that a shown one takes only a part of the time", hideRel, [{ ...added("REL"), end: "09:45" }, { ...dropped("MATH"), end: "09:45" }, { ...added("ENG"), start: "08:55", end: "09:45" }], ["lesson-added", "lesson-dropped", "lesson-added"]],
-      ["stay quiet when a shown one takes all of the time", hideRel, [{ ...added("REL"), end: "08:50" }, { ...dropped("MATH"), end: "08:50" }, { ...added("ENG"), end: "09:45" }], ["lesson-dropped", "lesson-added"]],
-      ["stay quiet when a hidden lesson disappears that was not shown as cancelled", { ...hideRel, filters: { hideCancelled: true } }, [added("REL"), { ...dropped("MATH"), cancelled: true }], []],
-      ["stay quiet about an info text for the hidden one", hideRel, [added("REL"), dropped("REL"), dropped("MATH")], ["lesson-dropped"]],
-      ["stay quiet about a hidden one later on the day", onlyMath, [{ ...added("GEO"), start: "09:00", end: "09:50" }, { ...dropped("MATH"), end: "08:50" }], ["lesson-dropped"]],
-      ["stay quiet about a hidden one earlier on the day", onlyMath, [{ ...added("GEO"), end: "08:50" }, { ...dropped("MATH"), start: "09:00", end: "09:50" }], ["lesson-dropped"]],
-      ["know a lesson by its subjects in any order", hideRel, [added("REL", "ETH"), dropped("ETH", "REL"), dropped("MATH")], ["lesson-dropped"]],
-      ["know a lesson that no longer names its former subject", onlyMath, [added("GEO"), { ...dropped(), subjects: [{ short: "GEO" }, { short: "ART", status: "REMOVED" }] }, dropped("MATH")], ["lesson-dropped"]],
-      ["tell it although a shown one comes on another day", hideRel, [added("REL"), dropped("MATH"), { ...added("ENG"), date: "2026-10-06" }], ["lesson-added", "lesson-dropped", "lesson-added"]],
-      ["tell that a hidden lesson with a new info text grows over a shown one", hideRel, [{ ...added("REL"), end: "09:45" }, { ...dropped("REL"), end: "08:50" }, { ...dropped("MATH"), start: "08:55", end: "09:45" }], ["lesson-added", "lesson-dropped"]],
-      ["tell that a hidden one takes the second half of a double lesson with a new info text", hideRel, [{ ...added("MATH"), end: "08:50" }, { ...dropped("MATH"), end: "09:45" }, { ...added("REL"), start: "08:55", end: "09:45" }], ["lesson-added", "lesson-dropped", "lesson-added"]],
-      ["tell it although the shown subject comes on another day", hideRel, [added("REL"), dropped("MATH"), { ...added("MATH"), date: "2026-10-06" }], ["lesson-added", "lesson-dropped", "lesson-added"]],
-      ["tell it although another one comes that is hidden as cancelled", { ...hideRel, filters: { hideCancelled: true } }, [added("REL"), { ...added("ENG"), cancelled: true }, dropped("MATH")], ["lesson-added", "lesson-dropped"]],
-      ["stay quiet when a shown one takes the time of the later one", hideRel, [{ ...added("REL"), end: "09:45" }, { ...dropped("MATH"), start: "08:55", end: "09:45" }, { ...added("ENG"), start: "08:55", end: "09:45" }], ["lesson-dropped", "lesson-added"]],
-      ["stay quiet when a shown one takes the time of the shorter one", hideRel, [{ ...added("REL"), end: "09:45" }, { ...dropped("MATH"), end: "08:50" }, { ...added("ENG"), end: "08:50" }], ["lesson-dropped", "lesson-added"]],
-      ["stay quiet about later changes of the hidden one", hideRel, [{ ...at, kind: "room-change", subjects: [{ short: "REL", replaces: "MATH" }] }], []],
-    ])("%s", async (_, settings, changes, want) => {
-      expect((await display(settings)).visibleChanges(changes).map((c) => c.kind)).toEqual(want);
+    it.each<[string, Record<string, unknown>, string, string, string]>([
+      // a hidden lesson takes the time of a shown one
+      ["tell what replaces a lesson", hideRel, "MATH 1", "REL 1", "+REL -MATH"],
+      ["tell it with the filter Only", onlyMath, "MATH 1", "GEO 1", "+GEO -MATH"],
+      ["tell it for an event", onlyMath, "MATH 2", "!Trip 1-3", "+!Trip -MATH"],
+      ["tell it beside another event", onlyMath, "MATH 1, !Trip 1", "!Museum 1", "+!Museum -MATH"],
+      ["tell it for the first half of a double lesson", hideRel, "MATH 1-2", "REL 1, MATH 2", "+REL +MATH -MATH"],
+      ["tell it for the second half", hideRel, "MATH 1-2", "MATH 1, REL 2", "+REL"],
+      ["tell it for the second half with a new info text", hideRel, "MATH 1-2", "MATH 1 *, REL 2", "+MATH +REL -MATH"],
+      ["tell it when a shown one takes the other half", hideRel, "MATH 1-2", "ENG 1, REL 2", "+ENG +REL -MATH"],
+      ["tell it when the hidden one grows", hideRel, "MATH 1, REL 2", "REL 1-2", "+REL -MATH"],
+      ["tell it when the hidden one grows and has a new info text", hideRel, "REL 1, MATH 2", "REL 1-2 *", "+REL -MATH"],
+      ["tell it when the hidden one moves up", hideRel, "MATH 08:00-09:45, REL 10:00-11:45", "MATH 08:00-08:50, REL 08:55-10:50", "+REL"],
+      ["tell it when a parallel lesson only gets a new info text", hideRel, "MATH 1, ENG 1", "REL 1, ENG 1 *", "+REL +ENG -MATH -ENG"],
+      ["tell it for one of two parallel lessons", hideRel, "MATH 1, ENG 1", "REL 1, GEO 1", "+REL +GEO -MATH -ENG"],
+      ["tell it for one of two parallel lessons of a subject", hideRel, "MATH 1, MATH 1", "MATH 1 *, REL 1", "+MATH +REL -MATH -MATH"],
+      ["tell it for a second hidden one of a subject", hideRel, "REL 1, MATH 1", "REL 1 *, REL 1 *", "+REL +REL -MATH"],
+      ["tell it when the new shown one is cancelled and hidden", hideRelAndCancelled, "MATH 1", "REL 1, ENG 1 x*", "+REL -MATH"],
+      ["tell it for a short lesson", hideRel, "MATH 08:00-08:15", "REL 08:00-08:15", "+REL -MATH"],
+      ["tell it when a longer one takes a short lesson", hideRel, "MATH 08:00-08:20", "REL 1", "+REL -MATH"],
+      ["tell it from 21 minutes on", hideRel, "MATH 1", "REL 08:24-09:09", "+REL -MATH"],
+      ["tell it beside one of the subject that was cancelled before", hideRelAndCancelled, "MATH 1 x, MATH 1", "MATH 1 x, REL 1", "+REL -MATH"],
+
+      // nothing is lost, or not because of the hidden lesson
+      ["stay quiet at another time", hideRel, "MATH 1", "REL 2", "-MATH"],
+      ["stay quiet about 20 minutes", hideRel, "MATH 1", "REL 08:25-09:10", "-MATH"],
+      ["stay quiet when a shown one takes the time as well", hideRel, "MATH 1", "REL 1, ENG 1-2", "+ENG -MATH"],
+      ["stay quiet when a shown one takes the time that is lost", hideRel, "MATH 2", "REL 1-2, ENG 2", "+ENG -MATH"],
+      ["stay quiet when the shown one goes on", hideRel, "MATH 1-2", "MATH 1, MATH 2, REL 2", "+MATH"],
+      ["stay quiet when it becomes two lessons with a break", hideRel, "MATH 1-2", "MATH 1, MATH 2, REL 1-2", "+MATH"],
+      ["stay quiet about a second hidden one in the half that goes on", hideRel, "MATH 1-2", "MATH 2, REL 1-2, REL 2", "+MATH +REL -MATH"],
+      ["stay quiet about a new info text", hideRel, "REL 1, MATH 1", "REL 1 *", "-MATH"],
+      ["stay quiet about another order of the subjects", hideRel, "ETH+REL 1, MATH 1", "REL+ETH 1 *", "-MATH"],
+      ["stay quiet about what is hidden before and after", onlyMath, "GEO 1", "ENG 1", ""],
+      ["stay quiet about a parallel hidden one that comes", hideRel, "MATH 1", "MATH 1, REL 1", ""],
+      ["stay quiet about a cancelled one that comes", hideRelAndCancelled, "MATH 1", "REL 1 x", "-MATH"],
+      ["stay quiet when the lesson was cancelled and hidden before", hideRelAndCancelled, "MATH 1 x", "REL 1", ""],
+      ["stay quiet when everything begins a bit earlier", hideRel, "MATH 08:00-08:50, REL 08:55-09:45", "MATH 08:00-08:35, REL 08:40-09:15", ""],
+
+      // cancelled with a new info text
+      ["tell that a lesson is cancelled", {}, "MATH 1", "MATH 1 x*", "+MATH -MATH"],
+      ["stay quiet about it when cancelled lessons are hidden", hideRelAndCancelled, "MATH 1", "MATH 1 x*", ""],
+      ["stay quiet about it beside a hidden one", hideRelAndCancelled, "MATH 1", "MATH 1 x*, REL 1", ""],
+      ["stay quiet about it for one half", hideRelAndCancelled, "MATH 1-2", "MATH 1, MATH 2 x*", ""],
+      ["stay quiet about it for both halves", hideRelAndCancelled, "MATH 1-2", "MATH 1 x*, MATH 2 x*", ""],
+      ["tell a new info text beside a cancelled one", hideRelAndCancelled, "MATH 1, ENG 1", "MATH 1 *, ENG 1 x", "+MATH -MATH"],
+      ["tell a new one beside a cancelled one", hideRelAndCancelled, "", "MATH 1, MATH 1 x", "+MATH"],
+      ["tell that another one is gone", hideRelAndCancelled, "MATH 1, MATH 1", "MATH 1 x*", "-MATH -MATH"],
+    ])("%s", async (_, settings, old, cur, want) => {
+      const changes = (await display(settings)).visibleChanges(diff(day(old), day(cur)));
+      expect(changes.map((c) => (c.kind === "lesson-added" ? "+" : "-") + c.subject).join(" ")).toBe(want);
+    });
+
+    it("stay quiet about later changes of the hidden one", async () => {
+      const change: Change = { kind: "room-change", subjects: [{ short: "REL", replaces: "MATH" }] };
+      expect((await display(hideRel)).visibleChanges([change])).toEqual([]);
     });
   });
 });

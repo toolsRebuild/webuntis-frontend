@@ -39,6 +39,21 @@ type Change struct {
 	Subjects  []domain.Element `json:"subjects,omitempty"`
 	Cancelled bool             `json:"cancelled,omitempty"`
 	Removed   bool             `json:"removed,omitempty"`
+	// What the timetable had and has in the time of an added or dropped lesson,
+	// that lesson included. It shows what a lesson replaces, which can differ
+	// for each filter.
+	Before []Slot `json:"before,omitempty"`
+	Now    []Slot `json:"now,omitempty"`
+}
+
+// Slot is a lesson in Change.Before or Change.Now.
+type Slot struct {
+	Start     string           `json:"start"`
+	End       string           `json:"end"`
+	Subject   string           `json:"subject"` // as in Change
+	Subjects  []domain.Element `json:"subjects"`
+	Cancelled bool             `json:"cancelled,omitempty"`
+	Removed   bool             `json:"removed,omitempty"`
 }
 
 // Baseline is what the next snapshot is compared with: for every section the
@@ -136,6 +151,7 @@ func diffLessons(inBoth func(string) bool, old, cur *domain.Snapshot) []Change {
 			c := lessonChange(l)
 			if match[i] < 0 {
 				c.Kind = LessonAdded
+				c.Before, c.Now = during(l, old.Lessons), during(l, cur.Lessons)
 				if l.Cancelled && len(before[k]) > 0 {
 					c.Kind = Cancelled // its replacement at the same time took the old lesson
 				}
@@ -162,8 +178,20 @@ func diffLessons(inBoth func(string) bool, old, cur *domain.Snapshot) []Change {
 			if !used[j] {
 				c := lessonChange(l)
 				c.Kind = LessonDropped
+				c.Before, c.Now = during(l, old.Lessons), during(l, cur.Lessons)
 				out = append(out, c)
 			}
+		}
+	}
+	return out
+}
+
+// during returns the lessons that take place in the time of l.
+func during(l domain.Lesson, lessons []domain.Lesson) []Slot {
+	var out []Slot
+	for _, o := range lessons {
+		if o.Date == l.Date && o.Start < l.End && l.Start < o.End {
+			out = append(out, Slot{Start: o.Start, End: o.End, Subject: subject(o), Subjects: o.Subjects, Cancelled: o.Cancelled, Removed: o.Removed})
 		}
 	}
 	return out
