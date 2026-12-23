@@ -132,6 +132,12 @@ describe("visibleChanges", () => {
       ["know a lesson by its subjects in any order", hideRel, [added("REL", "ETH"), dropped("ETH", "REL"), dropped("MATH")], ["lesson-dropped"]],
       ["know a lesson that no longer names its former subject", onlyMath, [added("GEO"), { ...dropped(), subjects: [{ short: "GEO" }, { short: "ART", status: "REMOVED" }] }, dropped("MATH")], ["lesson-dropped"]],
       ["tell it although a shown one comes on another day", hideRel, [added("REL"), dropped("MATH"), { ...added("ENG"), date: "2026-10-06" }], ["lesson-added", "lesson-dropped", "lesson-added"]],
+      ["tell that a hidden lesson with a new info text grows over a shown one", hideRel, [{ ...added("REL"), end: "09:45" }, { ...dropped("REL"), end: "08:50" }, { ...dropped("MATH"), start: "08:55", end: "09:45" }], ["lesson-added", "lesson-dropped"]],
+      ["tell that a hidden one takes the second half of a double lesson with a new info text", hideRel, [{ ...added("MATH"), end: "08:50" }, { ...dropped("MATH"), end: "09:45" }, { ...added("REL"), start: "08:55", end: "09:45" }], ["lesson-added", "lesson-dropped", "lesson-added"]],
+      ["tell it although the shown subject comes on another day", hideRel, [added("REL"), dropped("MATH"), { ...added("MATH"), date: "2026-10-06" }], ["lesson-added", "lesson-dropped", "lesson-added"]],
+      ["tell it although another one comes that is hidden as cancelled", { ...hideRel, filters: { hideCancelled: true } }, [added("REL"), { ...added("ENG"), cancelled: true }, dropped("MATH")], ["lesson-added", "lesson-dropped"]],
+      ["stay quiet when a shown one takes the time of the later one", hideRel, [{ ...added("REL"), end: "09:45" }, { ...dropped("MATH"), start: "08:55", end: "09:45" }, { ...added("ENG"), start: "08:55", end: "09:45" }], ["lesson-dropped", "lesson-added"]],
+      ["stay quiet when a shown one takes the time of the shorter one", hideRel, [{ ...added("REL"), end: "09:45" }, { ...dropped("MATH"), end: "08:50" }, { ...added("ENG"), end: "08:50" }], ["lesson-dropped", "lesson-added"]],
       ["stay quiet about later changes of the hidden one", hideRel, [{ ...at, kind: "room-change", subjects: [{ short: "REL", replaces: "MATH" }] }], []],
     ])("%s", async (_, settings, changes, want) => {
       expect((await display(settings)).visibleChanges(changes).map((c) => c.kind)).toEqual(want);

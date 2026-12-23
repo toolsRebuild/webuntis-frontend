@@ -65,7 +65,7 @@ function covers(c: Change, a: Change, b: Change): boolean {
  */
 function sameLesson(a: Change, b: Change): boolean {
   const codes = (c: Change) => (c.subjects ?? []).filter((s) => s.status !== "REMOVED").map((s) => s.short).sort().join();
-  return a.date === b.date && a.start === b.start && codes(a) !== "" && codes(a) === codes(b);
+  return a.date === b.date && a.start === b.start && a.end === b.end && codes(a) !== "" && codes(a) === codes(b);
 }
 
 export class Display {
