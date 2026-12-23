@@ -42,6 +42,14 @@ state, countdown and notification shows up. It is the same data as in
 the README screenshot. `make backend-dev` uses your normal settings file,
 so once you have logged in it shows your real timetable instead.
 
+Only one `untisd` can use a settings file, and the desktop app runs only once.
+So close the installed app before `make app`. `make backend-dev` can run
+beside it with settings of its own:
+
+```bash
+make backend-dev ARGS="-settings $HOME/untis-dev/settings.json"
+```
+
 ## Make targets
 
 | Command | What it does |

@@ -24,6 +24,15 @@ export interface Connection {
  * page. Only the size of a single one is checked here. */
 const maxKeepalive = 64 * 1024;
 
+/** How long the desktop app waits before it connects again, in ms: first only
+ * until the shell knows that untisd is gone, then like an EventSource. */
+const reconnectFirst = 200;
+const reconnectNext = 3_000;
+
+function message(err: unknown): string {
+  return err instanceof Error ? err.message : String(err); // the shell rejects with a text
+}
+
 /** An error answered by the backend (or a failed request). */
 export class ApiError extends Error implements ErrorInfo {
   constructor(
@@ -60,7 +69,22 @@ export async function discoverConnection(): Promise<Connection> {
 
 /** Typed client for the untisd HTTP API. */
 export class ApiClient {
-  constructor(private readonly conn: Connection) {}
+  /** Set while the desktop shell starts a crashed untisd again. */
+  private away: Promise<void> | undefined;
+  /** Ends the requests to an address that is no longer valid. */
+  private left = new AbortController();
+
+  constructor(private conn: Connection) {}
+
+  /** Asks the shell for the address of the untisd that runs now. */
+  private async findAgain(wait: number): Promise<void> {
+    await new Promise((resolve) => setTimeout(resolve, wait));
+    const conn = await discoverConnection();
+    if (conn.token === this.conn.token) return; // it was never gone
+    this.conn = conn;
+    this.left.abort();
+    this.left = new AbortController();
+  }
 
   /** With survive, the browser finishes the request even if the page is
    * closed right after it. */
@@ -68,6 +92,9 @@ export class ApiClient {
     const json = body !== undefined ? JSON.stringify(body) : undefined;
     let res: Response;
     try {
+      // Another program could listen at the old address by now, and a login
+      // holds a password. (Only then: a page that closes has no time to wait.)
+      if (this.away) await this.away;
       res = await fetch(this.conn.baseUrl + path, {
         method,
         headers: {
@@ -76,11 +103,15 @@ export class ApiClient {
         },
         body: json,
         keepalive: survive && new Blob([json ?? ""]).size <= maxKeepalive,
+        signal: this.left.signal,
       });
     } catch (err) {
-      throw new ApiError("network", `backend not reachable: ${(err as Error).message}`);
+      throw new ApiError("network", `backend not reachable: ${message(err)}`);
     }
-    const data = await res.json().catch(() => null);
+    const data = await res.json().catch((err) => {
+      if (res.ok) throw new ApiError("network", `backend not reachable: ${message(err)}`); // cut off
+      return null;
+    });
     if (!res.ok) {
       const e = (data as { error?: { kind?: ErrorKind; message?: string } } | null)?.error;
       throw new ApiError(e?.kind ?? "internal", e?.message ?? res.statusText, res.status);
@@ -168,33 +199,64 @@ export class ApiClient {
     return this.request("POST", "/api/setup/login", account);
   }
 
-  /** Subscribes to the backend's server-sent events. Returns a function
-   * that closes the stream. EventSource reconnects on its own. */
   /**
    * Streams backend events. since is the id of the last change event this
    * page saw (on an earlier visit); the backend first sends the change
-   * events published after it. On a reconnect EventSource sends the newest
-   * id itself (Last-Event-ID).
+   * events published after it. Returns a function that closes the stream.
+   *
+   * A lost connection comes back on its own. In a browser EventSource sees to
+   * that. The desktop shell starts a crashed untisd at a new address, so there
+   * the page asks for it, which waits until that untisd is ready. All other
+   * requests wait as well.
    */
   events(onEvent: (ev: BackendEvent) => void, onState?: (connected: boolean) => void, since?: string): () => void {
-    let url = `${this.conn.baseUrl}/api/events?token=${encodeURIComponent(this.conn.token)}`;
-    if (since) url += `&since=${encodeURIComponent(since)}`;
-    const source = new EventSource(url);
     const types: BackendEvent["type"][] = ["snapshot", "changes", "error", "settings", "provider", "update"];
-    for (const t of types) {
-      source.addEventListener(t, (msg) => {
-        try {
-          const m = msg as MessageEvent<string>;
-          const ev = JSON.parse(m.data) as BackendEvent;
-          if (t === "changes" && m.lastEventId) ev.id = m.lastEventId;
-          onEvent(ev);
-        } catch {
-          /* ignore malformed events */
-        }
-      });
-    }
-    source.onopen = () => onState?.(true);
-    source.onerror = () => onState?.(false);
-    return () => source.close();
+    let source: EventSource;
+    let stopped = false;
+    let wait = reconnectFirst;
+    const open = () => {
+      let url = `${this.conn.baseUrl}/api/events?token=${encodeURIComponent(this.conn.token)}`;
+      if (since) url += `&since=${encodeURIComponent(since)}`;
+      source = new EventSource(url);
+      for (const t of types) {
+        source.addEventListener(t, (m: MessageEvent<string>) => {
+          since = m.lastEventId || since; // a new EventSource does not know it
+          try {
+            const ev = JSON.parse(m.data) as BackendEvent;
+            if (t === "changes" && m.lastEventId) ev.id = m.lastEventId;
+            onEvent(ev);
+          } catch {
+            /* ignore malformed events */
+          }
+        });
+      }
+      source.onopen = () => {
+        wait = reconnectFirst;
+        onState?.(true);
+      };
+      source.onerror = (ev) => {
+        if (ev instanceof MessageEvent) return; // untisd's own event "error"
+        onState?.(false);
+        if ("__TAURI_INTERNALS__" in window) void openAgain();
+      };
+    };
+    const openAgain = async () => {
+      source.close();
+      this.away = this.findAgain(wait);
+      wait = reconnectNext;
+      try {
+        await this.away;
+      } catch {
+        if (!stopped) location.reload(); // the shell gave up: the start screen says why
+        return; // still away, so that no request goes to the old address
+      }
+      this.away = undefined;
+      if (!stopped) open();
+    };
+    open();
+    return () => {
+      stopped = true;
+      source.close();
+    };
   }
 }

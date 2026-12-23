@@ -64,6 +64,13 @@ cmd/untisd ──▶ api ──▶ service ──▶ provider ──┬──▶
   A broken file is renamed to `settings.json.broken-<time>`, and the app
   starts with the defaults and says so in a banner. With `-settings FILE`
   it is an error instead, because the file may belong to something else.
+  A patch replaces a list as a whole, unless it says
+  `{"$edit": {"append": […], "prepend": […], "remove": […], "keep": N}}`.
+  Marks and the notification history use that, because several tabs change
+  them.
+- **instance** lets only one `untisd` use a settings file, with a lock on
+  `settings.json.lock`. The web edition stores the link to its page there, so
+  that a second start opens that page.
 - **update** looks for newer releases and installs one when the user
   presses the update button; see [Updates](#updates) below.
 - **api** serves it on 127.0.0.1 with a per-process token:
@@ -76,7 +83,7 @@ cmd/untisd ──▶ api ──▶ service ──▶ provider ──┬──▶
 | GET | `/api/overview[?fresh=1]` | the background-refreshed window |
 | POST | `/api/refresh` | refetch now; returns the changes |
 | GET | `/api/who?code=` | explain a code |
-| GET/PUT/PATCH/DELETE | `/api/settings` | read, replace, merge-patch, reset |
+| GET/PUT/PATCH/DELETE | `/api/settings` | read, replace, merge-patch (with `$edit` for lists), reset |
 | GET | `/api/update` | the updater's state: newer release, progress, result |
 | POST | `/api/update/check` | look for a newer release now |
 | POST | `/api/update/apply` | the update button: download and install; progress arrives as events |
@@ -86,11 +93,21 @@ cmd/untisd ──▶ api ──▶ service ──▶ provider ──┬──▶
 | POST | `/api/setup/login` | login dialog: `untis init --url … --username … --force` with the password on stdin; on success the source switches to the CLI |
 | GET | `/api/events` | server-sent events: `snapshot`, `changes`, `error`, `settings`, `provider`, `update`; `changes` carry an `id`, and the last 50 are sent again to a client that connects with `Last-Event-ID` or `?since=` |
 
-On start `untisd` prints `{"port", "token", "version"}` as its first
-line. The Tauri shell reads it and passes it to the frontend
-(`backend_info` command). `-dev` fixes port 47800 for browser development
-and prints a link with the token; `-watch-stdin` stops the backend when
-the shell's pipe closes, which is also how the shell stops it on exit.
+On start `untisd` prints `{"port", "token", "version"}` as its first line. The
+Tauri shell reads it and passes it to the frontend (`backend_info` command).
+When `untisd` is told to stop, it prints `stopping`, because it still waits
+for open requests then, and the shell must not hand out its address any more.
+When `untisd` crashes, the shell starts it again, always with a new address
+and token, because any other program could listen at the old one. The page
+asks for them when it loses the connection (`ApiClient.events`) and goes on
+without being loaded again. Until then its other requests wait, so that
+nothing goes to the old address. After more than five crashes in five minutes
+the shell gives up, and the start screen shows a Retry button (`retry_backend`
+command).
+
+`-dev` fixes port 47800 for browser development and prints a link with the
+token; `-watch-stdin` stops the backend when the shell's pipe closes, which
+is also how the shell stops it on exit.
 
 Whoever has the token can change `backend.cli.binary` and thereby run any
 program as the user, and every user of the machine can connect to
@@ -181,6 +198,7 @@ the loopback interface.
 | `schema.ts` | declarative settings fields |
 | `settings.ts` | settings store: instant local writes, batched merge patches (kept and sent again when a save fails), defaults |
 | `save-on-close.ts` | sends the last changes when the tab or the window is closed or reloaded |
+| `tabs.ts` | picks one tab of the browser for what must happen only once |
 | `data.ts` | overview snapshot, on-demand windows, live updates |
 | `update.ts` | the updater's state for the update button and the status page |
 | `display.ts` | names, subject overrides, colours and filters — every view uses it |
@@ -289,7 +307,8 @@ has stale entries.
 - **TypeScript** (Vitest + jsdom): pure logic, every module's view and
   widgets against a real `createApp()` context with a fake API, the
   settings controls, the theme engine and the translation coverage.
-- **Rust**: the handshake parser of the desktop shell.
+- **Rust**: the handshake parser of the desktop shell and when it starts a
+  crashed `untisd` again.
 
 All test data is made up and no test talks to a real WebUntis: the
 built-in `untis` is tested against a fake school search.

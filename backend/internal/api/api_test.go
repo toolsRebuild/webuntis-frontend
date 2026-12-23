@@ -156,6 +156,10 @@ func TestSettingsRoundTrip(t *testing.T) {
 	if res := do(t, srv, "PUT", "/api/settings", `[1,2]`, nil); res.StatusCode != http.StatusBadRequest {
 		t.Errorf("array body accepted: %d", res.StatusCode)
 	}
+	// 500 would make the page send it again and again
+	if res := do(t, srv, "PATCH", "/api/settings", `{"list": {"$edit": {"keep": 0.5}}}`, nil); res.StatusCode != http.StatusBadRequest {
+		t.Errorf("broken edit: got %d, want 400", res.StatusCode)
+	}
 }
 
 func TestEventsStream(t *testing.T) {

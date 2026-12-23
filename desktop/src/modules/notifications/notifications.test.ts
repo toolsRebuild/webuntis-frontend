@@ -115,6 +115,46 @@ describe("announce", () => {
     expect(ctx.toasts.items.get()).toHaveLength(1);
   });
 
+  it("notifies once for all tabs, which write the same history", async () => {
+    const n = fakeNotifier();
+    setNotifier(n);
+    const event = { at: "2026-10-05T07:00:00+02:00", id: "1763370000000042" };
+    const tabs = await Promise.all([1, 2].map(() => testContext(snapshot(), [notifications], { notifications: { desktop: true } })));
+    for (const ctx of tabs) {
+      await announce(ctx, [changes[0]], new Date(), event);
+      expect(ctx.toasts.items.get()).toHaveLength(1);
+      await ctx.settings.flush();
+    }
+    expect(n.sent).toHaveLength(1);
+    const [first, second] = tabs.map((ctx) => vi.mocked(ctx.api.patchSettings).mock.calls);
+    expect(first).toEqual([[{ state: { notifications: { history: { $edit: { prepend: [{ at: event.at, change: changes[0] }], keep: 50 } } } } }]]);
+    expect(second).toEqual(first);
+    localStorage.clear();
+  });
+
+  it("sends one desktop notification for an event that several tabs get", async () => {
+    const n = fakeNotifier();
+    setNotifier(n);
+    for (let tab = 0; tab < 2; tab++) {
+      const ctx = await testContext(snapshot(), [notifications], { notifications: { desktop: true } });
+      const off = setupModules(ctx);
+      ctx.bus.emit("changes", { list: [changes[0]], at: "2026-10-05T07:50:00Z", id: "9" });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      // the same entry in each tab, so that the history keeps it once
+      expect(ctx.settings.get("state.notifications.history")).toMatchObject([{ at: "2026-10-05T07:50:00Z" }]);
+      off();
+    }
+    expect(n.sent).toHaveLength(1);
+    localStorage.clear();
+  });
+
+  it("cuts a history size that is no whole number, which the backend refuses", async () => {
+    const ctx = await testContext(snapshot(), [notifications], { notifications: { historySize: 10.5 } });
+    await announce(ctx, [changes[0]]);
+    await ctx.settings.flush();
+    expect(vi.mocked(ctx.api.patchSettings).mock.calls[0][0]).toMatchObject({ state: { notifications: { history: { $edit: { keep: 10 } } } } });
+  });
+
   it("does not send without permission", async () => {
     const n = fakeNotifier(false);
     setNotifier(n);
@@ -126,7 +166,7 @@ describe("announce", () => {
   it("listens to change events from the backend", async () => {
     const ctx = await testContext(snapshot(), [notifications]);
     const off = setupModules(ctx);
-    ctx.bus.emit("changes", [changes[0]]);
+    ctx.bus.emit("changes", { list: [changes[0]] });
     await vi.waitFor(() => expect(ctx.toasts.items.get()).toHaveLength(1));
     off();
   });

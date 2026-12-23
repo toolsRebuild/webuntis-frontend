@@ -32,6 +32,7 @@ import (
 
 	"github.com/seesee010/webuntis-frontend/backend/internal/api"
 	"github.com/seesee010/webuntis-frontend/backend/internal/events"
+	"github.com/seesee010/webuntis-frontend/backend/internal/instance"
 	"github.com/seesee010/webuntis-frontend/backend/internal/provider"
 	"github.com/seesee010/webuntis-frontend/backend/internal/provider/cli"
 	"github.com/seesee010/webuntis-frontend/backend/internal/provider/sample"
@@ -122,13 +123,6 @@ func run() error {
 		return err
 	}
 
-	// Before the settings: opening them may move a broken file, which the
-	// user only hears about if the start succeeds.
-	ln, err := net.Listen("tcp", *addr)
-	if err != nil {
-		return err
-	}
-
 	path, open := *settingsPath, settings.Open
 	if path == "" {
 		p, err := settings.DefaultPath()
@@ -137,6 +131,33 @@ func run() error {
 		}
 		path, open = p, settings.OpenOrReset
 	}
+	// One that is just ending gets the time to do so. It tells nothing any more.
+	// The desktop app also waits for another one that is still closing its window.
+	lock, err := instance.Acquire(path, instanceWait, func(running instance.Info) bool {
+		return running.Page != "" || *web && running.Version != ""
+	})
+	var held *instance.HeldError
+	if errors.As(err, &held) {
+		if *web && held.Page != "" {
+			return showRunning(held.Info, !*noBrowser)
+		}
+		if held.Page != "" { // closing its tab does not end it
+			return fmt.Errorf("the web edition is using %s, stop its untisd first", path)
+		}
+		return fmt.Errorf("another untis app is using %s, close it first", path)
+	}
+	if err != nil {
+		log.Warn("cannot make sure that no other untisd uses the settings", "err", err)
+	}
+	defer lock.Release()
+
+	// Before the settings: opening them may move a broken file, which the
+	// user only hears about if the start succeeds.
+	ln, err := net.Listen("tcp", *addr)
+	if err != nil {
+		return err
+	}
+
 	store, err := open(path)
 	if err != nil {
 		return err
@@ -145,14 +166,10 @@ func run() error {
 		log.Warn("the settings file is broken, starting with the defaults", "settings", path, "err", b.Message, "kept", b.File)
 	}
 
-	signals := []os.Signal{os.Interrupt, syscall.SIGTERM}
-	if !signal.Ignored(syscall.SIGHUP) { // nohup ignores it
-		signals = append(signals, syscall.SIGHUP) // the terminal was closed
-	}
 	// Without this a write to a closed stderr would end untisd, maybe before
 	// the CLI. Nobody reads the channel, and the write returns an error.
 	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
-	signalled, unnotify := signal.NotifyContext(context.Background(), signals...)
+	signalled, unnotify := signal.NotifyContext(context.Background(), stopSignals()...)
 	defer unnotify() // not earlier: a second signal would end untisd before the CLI
 	ctx, stop := context.WithCancel(signalled)
 	defer stop()
@@ -216,6 +233,18 @@ func run() error {
 		"port": ln.Addr().(*net.TCPAddr).Port, "token": *token, "version": version,
 	})
 	fmt.Println(string(hello))
+	if err := lock.Tell(instance.Info{Version: version}); err != nil {
+		log.Warn("another start will not see this one", "err", err)
+	}
+	if *watchStdin {
+		// The shell must not hand out this address any more, although untisd
+		// still waits for open requests. It may be gone itself: then the write
+		// must fail instead of ending untisd.
+		context.AfterFunc(ctx, func() {
+			signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
+			fmt.Println("stopping")
+		})
+	}
 	log.Info("listening", "addr", ln.Addr().String(), "settings", path, "provider", svc.Status().Provider)
 	closeLink := func() {}
 	if *dev && !*web {
@@ -225,6 +254,9 @@ func run() error {
 		link := pageLink(webBase(ln.Addr()), *token)
 		fmt.Fprintln(os.Stderr, "untisd: web interface at", link)
 		fmt.Fprintln(os.Stderr, "untisd: keep this address to yourself, it gives access to your data")
+		if err := lock.Tell(instance.Info{Page: link, Version: version}); err != nil {
+			log.Warn("another start will not find this one", "err", err)
+		}
 		if !*noBrowser {
 			if closeLink, err = openLink(link); err != nil {
 				log.Warn("could not open the browser", "err", err)
@@ -250,14 +282,14 @@ func run() error {
 			return err
 		}
 	}
-	stop() // ends the refresh loop, the event streams and the requests
-	// A CLI call needs up to 3 seconds to end, see killDelay.
-	calls, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	_ = lock.Tell(instance.Info{}) // the page is gone in a moment
+	stop()                         // ends the refresh loop, the event streams and the requests
+	calls, cancel := context.WithTimeout(context.Background(), callsGrace)
 	defer cancel()
 	if err := svc.Shutdown(calls); err != nil {
 		log.Warn("a call of untis is still running", "err", err)
 	}
-	grace := 4 * time.Second
+	grace := requestsGrace
 	if restarting {
 		// The open tab waits for the new version. A CLI call of a request needs
 		// up to a second to end, and nobody would end it after the restart.
@@ -274,9 +306,50 @@ func run() error {
 	// Close what is left and start the new version on the same address.
 	_ = srv.Close()
 	closeLink() // a successful reexec runs no deferred calls
+	lock.Release()
 	exe := updater.Install().Exe
 	log.Info("restarting into the updated version", "exe", exe)
 	return reexec(exe, []string{resumeAddrEnv + "=" + ln.Addr().String(), resumeTokenEnv + "=" + *token, resumeLinkedEnv + "=1"})
+}
+
+// How long the calls of untis and then the requests get when untisd stops. The
+// next untisd waits a bit longer than both.
+const (
+	callsGrace    = 4 * time.Second // a call needs up to 3 seconds, see killDelay
+	requestsGrace = 4 * time.Second
+	instanceWait  = callsGrace + requestsGrace + time.Second
+)
+
+func stopSignals() []os.Signal {
+	signals := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	if !signal.Ignored(syscall.SIGHUP) { // nohup ignores it
+		signals = append(signals, syscall.SIGHUP) // the terminal was closed
+	}
+	return signals
+}
+
+// showRunning opens the page of the web edition that is running already. That
+// is what somebody wants who closed the tab and starts it again.
+func showRunning(running instance.Info, browser bool) error {
+	fmt.Fprintf(os.Stderr, "untisd: version %s is already running, web interface at %s\n", running.Version, running.Page)
+	if running.Version != version {
+		fmt.Fprintf(os.Stderr, "untisd: stop it first to use version %s\n", version)
+	}
+	if !browser {
+		return nil
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), stopSignals()...)
+	defer stop() // closeLink has to run, it removes the file with the link
+	closeLink, err := openLink(running.Page)
+	defer closeLink()
+	if err != nil {
+		return fmt.Errorf("could not open the browser: %w", err)
+	}
+	select { // until the browser has read the link
+	case <-ctx.Done():
+	case <-time.After(10 * time.Second):
+	}
+	return nil
 }
 
 // withUI serves the API under /api/ and the embedded frontend elsewhere.

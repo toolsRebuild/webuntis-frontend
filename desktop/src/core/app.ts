@@ -13,7 +13,8 @@ import type { UpdateService } from "./update";
 /** Events modules can emit and listen to. Extend through declaration
  * merging when a module introduces its own events. */
 export interface AppEvents extends Record<string, unknown> {
-  changes: Change[];
+  /** at and id are those of the backend's event, the same in every window. */
+  changes: { list: Change[]; at?: string; id?: string };
   "settings-changed": undefined;
   /** The updater's state changed (a release was found, progress, result). */
   update: UpdateStatus;

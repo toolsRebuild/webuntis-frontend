@@ -265,7 +265,7 @@ func testUpdate(t *testing.T, stopped bool) {
 	}
 	entries, _ := os.ReadDir(dir)
 	for _, e := range entries {
-		if e.Name() != "untisd" && e.Name() != "settings.json" {
+		if e.Name() != "untisd" && !strings.HasPrefix(e.Name(), "settings.json") {
 			t.Errorf("left next to the binary: %s", e.Name())
 		}
 	}

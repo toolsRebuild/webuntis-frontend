@@ -4,6 +4,7 @@ import { toISO } from "@/core/dates";
 import { h } from "@/core/dom";
 import { defineModule } from "@/core/module";
 import type { Field } from "@/core/schema";
+import { claimEvent } from "@/core/tabs";
 import { live } from "@/modules/dashboard/widgets";
 import { changeKinds, describe, inQuietHours, normalizeClock } from "./describe";
 import { createNotifier, type Notifier } from "./notifier";
@@ -46,16 +47,19 @@ export function wanted(ctx: AppContext, changes: Change[], todayISO: string): Ch
 
 const subjectName = (ctx: AppContext) => (code: string) => ctx.display.subjectName({ short: code });
 
-/** Shows toasts and desktop notifications for a batch of changes. */
-export async function announce(ctx: AppContext, changes: Change[], now = new Date()): Promise<void> {
+/**
+ * Shows toasts and desktop notifications for a batch of changes. Every open
+ * tab does so for the same event: each has its own toasts, the history takes
+ * equal entries only once, and one tab sends the desktop notifications.
+ */
+export async function announce(ctx: AppContext, changes: Change[], now = new Date(), event: { at?: string; id?: string } = {}): Promise<void> {
   const todayISO = toISO(now);
   const list = wanted(ctx, changes, todayISO);
   if (!list.length) return;
 
   // What only the filters need would just make the settings file longer.
-  const entries = list.map(({ end, subjects, cancelled, removed, before, now: _, ...change }) => ({ at: now.toISOString(), change }));
-  const history = [...entries, ...logged(ctx)];
-  ctx.settings.set(HISTORY, history.slice(0, opt<number>(ctx, "historySize")));
+  const entries: Logged[] = list.map(({ end, subjects, cancelled, removed, before, now: _, ...change }) => ({ at: event.at || now.toISOString(), change }));
+  ctx.settings.edit(HISTORY, { prepend: entries, keep: Math.floor(opt<number>(ctx, "historySize")) });
 
   const max = opt<number>(ctx, "maxSeparate");
   const texts = list.map((c) => describe(ctx.i18n, c, subjectName(ctx)));
@@ -66,7 +70,7 @@ export async function announce(ctx: AppContext, changes: Change[], now = new Dat
   const hhmm = now.toTimeString().slice(0, 5);
   if (opt<boolean>(ctx, "desktop") && !inQuietHours(hhmm, opt(ctx, "quietFrom"), opt(ctx, "quietTo"))) {
     const n = await getNotifier();
-    if (await n.permitted()) for (const t of grouped) await n.send(t.title, t.body);
+    if ((await n.permitted()) && (await claimEvent(event.id))) for (const t of grouped) await n.send(t.title, t.body);
   }
 }
 
@@ -96,7 +100,7 @@ export default defineModule({
   title: "Notifications",
   icon: "bell",
   setup(ctx) {
-    return ctx.bus.on("changes", (changes) => void announce(ctx, changes));
+    return ctx.bus.on("changes", ({ list, ...event }) => void announce(ctx, list, new Date(), event));
   },
   widgets: [
     {

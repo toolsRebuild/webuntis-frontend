@@ -91,6 +91,10 @@ whole address and do not share it: whoever has it can read your timetable
 and change the settings, which includes the program the app runs. The
 browser remembers the key, so reloading and opening more tabs works.
 
+Starting it again while it is running opens the page of the running one. The
+desktop app and the web edition share their settings, so only one of the two
+can run at a time.
+
 If the browser says that it cannot open a file, copy the address from the
 terminal instead. Some sandboxed browsers, such as Firefox from a snap, are
 not allowed to read the temporary file that leads to the address. `untisd`

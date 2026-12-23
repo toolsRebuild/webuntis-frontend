@@ -40,9 +40,10 @@ sidecar:
 	mkdir -p $(dir $(SIDECAR))
 	cd $(BACKEND) && go build -trimpath -ldflags "$(GOFLAGS_LD)" -o ../$(SIDECAR) ./cmd/untisd
 
-# Browser development: run backend-dev and dev in two terminals.
+# Browser development: run backend-dev and dev in two terminals. More options
+# go into ARGS.
 backend-dev:
-	cd $(BACKEND) && go run ./cmd/untisd -dev
+	cd $(BACKEND) && go run ./cmd/untisd -dev $(ARGS)
 
 dev:
 	cd $(DESKTOP) && pnpm dev

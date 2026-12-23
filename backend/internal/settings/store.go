@@ -143,8 +143,12 @@ func (s *Store) Replace(doc Document) error {
 }
 
 // Patch applies a JSON merge patch (RFC 7386): objects are merged
-// recursively, null removes a key, everything else replaces.
+// recursively, null removes a key, everything else replaces. {"$edit": …}
+// changes single entries of a list, see listEdit.
 func (s *Store) Patch(patch Document) error {
+	if err := checkEdits(patch); err != nil {
+		return err
+	}
 	return s.update(func(cur Document) Document { return mergePatch(cur, patch) })
 }
 
@@ -238,6 +242,24 @@ func migrate(doc Document) {
 	}
 }
 
+// checkEdits refuses a patch with a broken edit before anything is changed.
+func checkEdits(patch Document) error {
+	for _, v := range patch {
+		m, ok := v.(map[string]any)
+		if !ok {
+			continue
+		}
+		e, err := parseEdit(m)
+		if err == nil && e == nil {
+			err = checkEdits(m)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func mergePatch(target Document, patch Document) Document {
 	if target == nil {
 		target = Document{}
@@ -248,6 +270,10 @@ func mergePatch(target Document, patch Document) Document {
 			continue
 		}
 		if pm, ok := v.(map[string]any); ok {
+			if e, err := parseEdit(pm); e != nil && err == nil {
+				target[k] = cloneValue(e.apply(target[k]))
+				continue
+			}
 			tm, _ := target[k].(map[string]any)
 			target[k] = mergePatch(tm, pm)
 			continue
