@@ -106,6 +106,11 @@ the link `untisd` prints, `http://127.0.0.1:PORT/#token=…`, and keeps it in lo
 - There is no login cookie: browsers send cookies to every port of a host,
   so another user's server on 127.0.0.1 would receive it.
 
+The pages come with the same Content-Security-Policy as the desktop app
+(`tauri.conf.json`), so a custom stylesheet cannot load anything from the
+internet in either of them. When you change one policy, a test asks for
+the other.
+
 ### Updates
 
 `internal/update` is the only code that talks to anything but the local
