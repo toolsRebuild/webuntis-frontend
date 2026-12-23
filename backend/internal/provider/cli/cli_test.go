@@ -4,7 +4,7 @@ import (
 	"context"
 	"io/fs"
 	"os"
-	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -107,15 +107,47 @@ func TestBadJSON(t *testing.T) {
 
 func TestWho(t *testing.T) {
 	r := &fakeRunner{res: Result{Stdout: []byte("TCH1   teacher   Sample Teacher\nR101   room      Classroom, building T\nnoise\n")}}
-	got, err := New(Config{Offline: true}, r).Who(context.Background(), "TCH1")
+	got, err := New(Config{}, r).Who(context.Background(), "TCH1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"--who", "TCH1", "--offline"}; !reflect.DeepEqual(r.calls[0], want) {
-		t.Errorf("args = %v, want %v", r.calls[0], want)
-	}
 	if len(got) != 2 || got[0].Kind != "teacher" || got[1].Name != "Classroom, building T" {
 		t.Errorf("lookups = %+v", got)
+	}
+}
+
+func TestWhoArgs(t *testing.T) {
+	cases := []struct {
+		name string
+		cfg  Config
+		code string
+		want []string
+	}{
+		{"plain", Config{}, "TCH1", []string{"--who=TCH1"}},
+		{"extra arguments", Config{ExtraArgs: []string{"--only", "MATH ENG"}}, "TCH1", []string{"--who=TCH1", "--only", "MATH ENG"}},
+		{"all options", Config{ConfigPath: "c.json", EnvPath: ".env", Transport: "http", MaxAge: "10m", Offline: true, ExtraArgs: []string{"--no-headless"}},
+			"TCH1", []string{"--config", "c.json", "--env", ".env", "--transport", "http", "--who=TCH1", "--offline", "--no-headless"}},
+		{"max age", Config{MaxAge: "10m"}, "TCH1", []string{"--who=TCH1"}},
+		{"code like an option", Config{}, "-x", []string{"--who=-x"}},
+	}
+	for _, c := range cases {
+		r := &fakeRunner{}
+		if _, err := New(c.cfg, r).Who(context.Background(), c.code); err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if got := r.calls[0]; !slices.Equal(got, c.want) {
+			t.Errorf("%s:\n got %q\nwant %q", c.name, got, c.want)
+		}
+	}
+}
+
+func TestVersionArgs(t *testing.T) {
+	r := &fakeRunner{}
+	if _, err := New(Config{ExtraArgs: []string{"--only", "MATH"}}, r).Version(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := r.calls[0], []string{"--version"}; !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }
 

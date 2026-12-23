@@ -81,6 +81,13 @@ export function shareable(doc: SettingsDocument): SettingsDocument {
   return out;
 }
 
+/** The document without some settings. */
+export function withoutKeys(doc: SettingsDocument, keys: string[]): SettingsDocument {
+  const out = structuredClone(doc);
+  for (const key of keys) put(out, key, undefined);
+  return out;
+}
+
 /** The changes a file would make that need the user's consent. */
 export function riskyChanges(current: SettingsDocument, file: SettingsDocument, defaultOf: DefaultOf): RiskyChange[] {
   return [...MACHINE_KEYS, CSS_KEY]
@@ -112,8 +119,11 @@ export function applyImport(current: SettingsDocument, file: SettingsDocument, a
 /** How many settings differ between two documents, with defaults applied. */
 export function countChanges(a: SettingsDocument, b: SettingsDocument, defaultOf: DefaultOf): number {
   const leaves = (v: unknown, path: string, out: Map<string, unknown>): Map<string, unknown> => {
-    if (isObj(v)) for (const [k, x] of Object.entries(v)) leaves(x, path ? `${path}.${k}` : k, out);
-    else out.set(path, v);
+    if (!isObj(v)) return out.set(path, v);
+    for (const [k, x] of Object.entries(v)) {
+      const key = k.replace(/[\\.]/g, "\\$&"); // the subject "D.LK" is not "LK" in "D"
+      leaves(x, path ? `${path}.${key}` : key, out);
+    }
     return out;
   };
   const [before, after] = [a, b].map((doc) => leaves(doc, "", new Map()));

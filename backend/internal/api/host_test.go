@@ -19,5 +19,8 @@ func TestLoopbackHostOnly(t *testing.T) {
 		if rec.Code != want {
 			t.Errorf("Host %q: %d, want %d", host, rec.Code, want)
 		}
+		if got := rec.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+			t.Errorf("Host %q: got X-Content-Type-Options %q, want nosniff", host, got)
+		}
 	}
 }

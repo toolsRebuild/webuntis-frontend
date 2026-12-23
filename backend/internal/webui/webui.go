@@ -39,12 +39,21 @@ const placeholder = `<!doctype html><html><head><meta charset="utf-8"><title>Unt
 <p>Build it with <code>make web</code>, which embeds the frontend into <code>untisd</code>.</p>
 </body></html>`
 
+// contentPolicy is the Content-Security-Policy of the desktop app
+// (tauri.conf.json) for pages that come from the same address as the API, and
+// that a website could try to put into a frame. Without it a custom stylesheet could
+// load remote files, and injected HTML could run scripts and read the token.
+const contentPolicy = "default-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; " +
+	"img-src 'self' data:; font-src 'self' data:; " +
+	"object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+
 // Handler serves the frontend. Anybody on this machine can request these
 // pages, so they must not contain the API token or other private data: the
 // browser gets the token from the link untisd opens.
 func Handler(files fs.FS) http.Handler {
 	fileServer := http.FileServer(http.FS(files))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Security-Policy", contentPolicy)
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return

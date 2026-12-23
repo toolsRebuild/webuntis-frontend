@@ -117,12 +117,16 @@ func (p *Provider) Snapshot(ctx context.Context, q provider.Query) (*domain.Snap
 	return payload.ToSnapshot(p.Name(), p.now()), nil
 }
 
-// Who runs `untis --who CODE`.
+// Who runs `untis --who CODE`. The extra arguments belong here as well: an
+// option untis needs to reach WebUntis at all, such as --no-headless for some
+// logins with the Python version, would otherwise only work for the snapshot.
 func (p *Provider) Who(ctx context.Context, code string) ([]domain.Lookup, error) {
-	args := append(p.commonArgs(), "--who", code)
+	// With "=", a code that starts with a dash is not taken for an option.
+	args := append(p.commonArgs(), "--who="+code)
 	if p.cfg.Offline {
 		args = append(args, "--offline")
 	}
+	args = append(args, p.cfg.ExtraArgs...)
 	res, err := p.exec(ctx, args)
 	if err != nil {
 		return nil, err
@@ -158,6 +162,9 @@ func (p *Provider) exec(ctx context.Context, args []string) (Result, error) {
 				Msg:  "untis program not found (" + p.cfg.Binary + "); clear Settings › Data source › untis executable to use the built-in untis",
 				Err:  err,
 			}
+		}
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return res, &provider.Error{Kind: provider.KindCancelled, Msg: "the call of untis was cancelled", Err: err}
 		}
 		if ctx.Err() != nil {
 			return res, &provider.Error{Kind: provider.KindCancelled, Msg: "untis did not answer in time", Err: err}

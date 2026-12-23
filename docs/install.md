@@ -147,6 +147,18 @@ Every release has a `SHA256SUMS` file:
 sha256sum -c --ignore-missing SHA256SUMS      # Linux, BSD: sha256 -c / shasum -a 256 -c
 ```
 
+The checksums come from the same place as the files, so they only show that
+a download is complete. Releases after 1.3.1 also have a signed attestation:
+it proves that the release workflow of this repository built the file from the
+tag of that version. Check it with the [GitHub CLI](https://cli.github.com)
+2.68 or newer, which needs a login (`gh auth login`):
+
+```bash
+gh attestation verify FILE --repo toolsRebuild/webuntis-frontend \
+  --signer-workflow toolsRebuild/webuntis-frontend/.github/workflows/release.yml \
+  --source-ref refs/tags/vX.Y.Z
+```
+
 ## Building from source
 
 See [development.md](development.md): `make app` for the desktop app,

@@ -47,13 +47,18 @@ cmd/untisd ──▶ api ──▶ service ──▶ provider ──┬──▶
     codes onto error kinds. `LibRunner` runs the untis code compiled into
     `untisd` (`github.com/toolsRebuild/webuntis-scraper/go/untis`, the
     default); `ExecRunner` runs a configured program instead (the Python
-    version for 2FA/SSO). Both answer the same way, so nothing else
+    version for 2FA/SSO). After a timeout, or when `untisd` stops, it ends
+    the program together with what it started. Both answer the same way, so nothing else
     depends on which one is used. `Setup` runs `untis init` for the login
     dialog the same way.
 - **service** owns the active provider, caches snapshots per window,
   coalesces concurrent requests, refreshes an overview window in the
-  background, diffs it with **changes** and publishes on **events**. It
-  swaps the provider when the data source settings change.
+  background, diffs it with **changes** and publishes on **events**. A
+  section that failed is not compared; the next good one is compared with
+  the last good one of the same source. The CLI's second source, which it
+  uses while the first one fails, is forgotten when the first one is
+  back. The service swaps the provider when the data source settings
+  change.
 - **settings** stores one JSON document atomically with mode 600. The
   frontend owns its schema; the backend only reads the `backend` subtree.
   A broken file is renamed to `settings.json.broken-<time>`, and the app
@@ -101,8 +106,8 @@ Whoever has the token can change `backend.cli.binary` and thereby run any
 program as the user, and every user of the machine can connect to
 127.0.0.1. So the pages of the web edition (`internal/webui`) never
 contain the token, and `-dev` has no fixed one. The browser gets it from
-the link `untisd` prints, `http://127.0.0.1:PORT/#token=…`, and keeps it in localStorage
-(`core/api/token.ts`):
+the link `untisd` prints, by default `http://127.0.0.1:PORT/#token=…`, and
+keeps it in localStorage (`core/api/token.ts`):
 
 - The part after `#` is not sent to the server.
 - The browser is started with a private temporary file that leads to the
@@ -110,6 +115,11 @@ the link `untisd` prints, `http://127.0.0.1:PORT/#token=…`, and keeps it in lo
   (not on Windows, where it is started with the link).
 - There is no login cookie: browsers send cookies to every port of a host,
   so another user's server on 127.0.0.1 would receive it.
+
+The pages come with the same Content-Security-Policy as the desktop app
+(`tauri.conf.json`), so a custom stylesheet cannot load anything from the
+internet in either of them. When you change one policy, a test asks for
+the other.
 
 ### Updates
 
@@ -239,7 +249,12 @@ Settings are data. A module lists sections of typed fields — `toggle`,
 
 From that the app derives the settings page, search, defaults, reset
 buttons, visibility rules (`visibleIf`) and import/export. Reading a value
-is `ctx.settings.get("exams.soonDays")`; it falls back to the default.
+is `ctx.settings.get("exams.soonDays")`; it falls back to the default. A
+key that comes from data, such as a subject code, can contain a dot, so
+pass the path as a list then: `["subjects", "custom", code]`. A list does
+not find defaults, so give a fallback.
+A stored value that does not fit its field, for example from an edited
+file, counts as not set. `custom` fields can say with `check` what fits.
 
 The whole document is stored by the backend. Besides module settings it
 holds `backend.*` (read by `untisd`), `keys.*` (shortcuts) and `state.*`

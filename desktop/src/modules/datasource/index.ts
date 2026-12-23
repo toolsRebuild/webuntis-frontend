@@ -53,6 +53,7 @@ export default defineModule({
             { value: "cli", label: "untis CLI" },
           ],
         },
+        // The backend has the same limits for these three, see settings/backend.go.
         {
           key: "backend.refreshMinutes",
           type: "number",
@@ -120,7 +121,7 @@ export default defineModule({
           label: "Transport",
           description: "How the CLI talks to WebUntis (--transport).",
           default: "auto",
-          options: [
+          options: [ // also in BackendFrom, which takes "auto" for anything else
             { value: "auto", label: "Auto (HTTP, browser as fallback)" },
             { value: "http", label: "HTTP only" },
             { value: "browser", label: "Browser (Playwright, Python version only)" },
@@ -168,7 +169,7 @@ export default defineModule({
           key: "backend.cli.extraArgs",
           type: "list",
           label: "Extra arguments",
-          description: "Appended to every call, for CLI options without a field here. Press Enter to add.",
+          description: "Appended when data is loaded or a code is looked up, for CLI options without a field here. Press Enter to add.",
           default: [],
           placeholder: "--long",
           visibleIf: isCLI,

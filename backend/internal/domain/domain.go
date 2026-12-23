@@ -147,6 +147,9 @@ type Meta struct {
 	OwnClasses  []string  `json:"ownClasses"`
 	FetchedAt   time.Time `json:"fetchedAt"`
 	TimetableBy string    `json:"timetableSource,omitempty"`
+	// ExamsBy tells exams of WebUntis from those the CLI derived from the
+	// timetable, only for the change detection.
+	ExamsBy string `json:"-"`
 }
 
 // Snapshot is everything the GUI knows for one date window.

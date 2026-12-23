@@ -15,4 +15,12 @@ describe("resolveLayout", () => {
       { id: "c", enabled: false, size: "small" },
     ]);
   });
+
+  it("takes what fits from a slot and the widget's own values for the rest", () => {
+    const stored = [{ id: "b", enabled: false }, null, { id: "a", enabled: "yes", size: "huge" }, { id: 5 }] as never;
+    expect(resolveLayout([w("a"), w("b", { size: "large" })], stored)).toEqual([
+      { id: "b", enabled: false, size: "large" },
+      { id: "a", enabled: true, size: "medium" },
+    ]);
+  });
 });

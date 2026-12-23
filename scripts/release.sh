@@ -215,7 +215,8 @@ notes() {
 
 Which file to pick is explained in the
 [installation guide](https://github.com/seesee010/webuntis-frontend/blob/v$version/docs/install.md).
-Verify downloads with \`sha256sum -c SHA256SUMS\`.
+Verify downloads with \`sha256sum -c SHA256SUMS\`. The guide also says how to
+check who built them.
 MD
 }
 

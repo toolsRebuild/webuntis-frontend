@@ -1,0 +1,45 @@
+version: 2
+
+# One pull request per kind and month. Major versions of npm and Rust packages
+# come one by one: a single one that breaks something would block all others.
+#
+# The npm and the Rust half of Tauri and its plugins must have the same minor
+# version, or the desktop app does not build. A group for both ecosystems would
+# keep the other packages from getting updates of their own, so that is done by
+# hand.
+#
+# Listed labels replace the ones Dependabot would create.
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }
+    groups: { actions: { patterns: ["*"] } }
+    commit-message: { prefix: ci }
+    labels: [build]
+  - package-ecosystem: gomod
+    directory: /backend
+    schedule: { interval: monthly }
+    groups: { go: { patterns: ["*"] } }
+    commit-message: { prefix: backend }
+    labels: [build, backend]
+  - package-ecosystem: npm
+    directory: /desktop
+    schedule: { interval: monthly }
+    groups: { npm: { patterns: ["*"], update-types: [minor, patch] } }
+    open-pull-requests-limit: 10 # open major versions must not block the group
+    ignore:
+      - dependency-name: "@types/node" # follows the Node version of the workflows
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@tauri-apps/*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+    commit-message: { prefix: frontend }
+    labels: [build, frontend]
+  - package-ecosystem: cargo
+    directory: /desktop/src-tauri
+    schedule: { interval: monthly }
+    groups: { cargo: { patterns: ["*"], update-types: [minor, patch] } }
+    ignore:
+      - dependency-name: "tauri*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+    commit-message: { prefix: desktop }
+    labels: [build, desktop]

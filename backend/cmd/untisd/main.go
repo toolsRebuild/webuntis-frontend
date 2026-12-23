@@ -145,7 +145,16 @@ func run() error {
 		log.Warn("the settings file is broken, starting with the defaults", "settings", path, "err", b.Message, "kept", b.File)
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	signals := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	if !signal.Ignored(syscall.SIGHUP) { // nohup ignores it
+		signals = append(signals, syscall.SIGHUP) // the terminal was closed
+	}
+	// Without this a write to a closed stderr would end untisd, maybe before
+	// the CLI. Nobody reads the channel, and the write returns an error.
+	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
+	signalled, unnotify := signal.NotifyContext(context.Background(), signals...)
+	defer unnotify() // not earlier: a second signal would end untisd before the CLI
+	ctx, stop := context.WithCancel(signalled)
 	defer stop()
 	if *watchStdin {
 		ctx = exitWithStdin(ctx)
@@ -222,7 +231,7 @@ func run() error {
 		fmt.Fprintln(os.Stderr, "untisd: with 'make dev' running, open", pageLink(devPage, *token))
 	}
 	if *web {
-		link := pageLink(fmt.Sprintf("http://127.0.0.1:%d/", ln.Addr().(*net.TCPAddr).Port), *token)
+		link := pageLink(webBase(ln.Addr()), *token)
 		fmt.Fprintln(os.Stderr, "untisd: web interface at", link)
 		fmt.Fprintln(os.Stderr, "untisd: keep this address to yourself, it gives access to your data")
 		if !*noBrowser {
@@ -251,16 +260,24 @@ func run() error {
 		}
 	}
 	stop() // ends the refresh loop, the event streams and the requests
-	grace := 3 * time.Second
-	if restarting {
-		grace = 500 * time.Millisecond // the open tab waits for the new version
+	// A CLI call needs up to 3 seconds to end, see killDelay.
+	calls, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	if err := svc.Shutdown(calls); err != nil {
+		log.Warn("a call of untis is still running", "err", err)
 	}
-	shutdown, cancel := context.WithTimeout(context.Background(), grace)
+	grace := 4 * time.Second
+	if restarting {
+		// The open tab waits for the new version. A CLI call of a request needs
+		// up to a second to end, and nobody would end it after the restart.
+		grace = 1500 * time.Millisecond
+	}
+	requests, cancel := context.WithTimeout(context.Background(), grace)
 	defer cancel()
 	// Browsers open spare connections, which Shutdown would wait for.
 	unused.Range(func(c, _ any) bool { _ = c.(net.Conn).Close(); return true })
-	err = srv.Shutdown(shutdown)
-	if !restarting {
+	err = srv.Shutdown(requests)
+	if !restarting || signalled.Err() != nil { // or stopped during the restart
 		return err
 	}
 	// Close what is left and start the new version on the same address.
