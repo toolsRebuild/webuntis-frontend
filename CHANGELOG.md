@@ -4,6 +4,85 @@ All notable changes to this project. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions
 follow [Semantic Versioning](https://semver.org/).
 
+## [1.4.0] - 2026-12-23
+
+Mostly bug fixes: changes are no longer lost, notifications are right, and
+the app recovers by itself when something goes wrong.
+
+### Added
+
+- Desktop app: when the backend crashes, the app starts it again by itself
+  and goes on where it was. After more than five crashes in five minutes
+  the start screen says why, and **Retry** starts it again.
+- Starting the app twice no longer causes trouble. The desktop app brings its
+  running window to the front, and the web edition opens the page of the
+  running one. With several tabs open, no homework mark or history entry is
+  lost, and a change is announced by one tab instead of each.
+- The files of a release have a signed proof of where they were built.
+  `docs/install.md` says how to check it.
+
+### Changed
+
+- Web edition: a custom stylesheet can no longer load fonts or images from
+  the internet, as in the desktop app. See **Security**.
+- A desktop app and a web edition cannot use the same settings file at the
+  same time any more. The second one says what is running.
+- Lessons outside of **First period shown** and **Last period shown** are
+  hidden instead of squeezed into the edge of the timetable.
+
+### Security
+
+- The web edition has the same strict content policy as the desktop app. A
+  custom stylesheet, for example from a shared settings file, could tell
+  others when the app is opened, and other websites could put its files
+  into a frame.
+
+### Fixed
+
+- Settings and marks:
+  - A change made right before the window or the tab is closed, or before a
+    reload, is saved.
+  - After a failed save the app tries again and says so. Before, nothing was
+    saved any more until it was opened again.
+  - Done and read marks stay when their homework or message is not in the
+    current data.
+  - A settings file that is broken or has values of the wrong type no
+    longer stops the app. A broken file is renamed and the app starts with
+    the defaults.
+  - Settings of subjects with a dot in their code, such as `D.LK`, work.
+- Notifications:
+  - Hidden subjects, the subject filter, **Hide cancelled lessons
+    everywhere** and **Hide lessons your class was removed from** apply to
+    notifications too. When a hidden subject takes the place of a lesson
+    that is shown, this is still announced.
+  - When WebUntis fails to send a part of the data, its lessons and exams
+    are no longer announced as removed and later as new.
+  - Parallel groups of the same subject are no longer mixed up.
+- Loading data:
+  - **Refresh now** always asks WebUntis. During a background refresh it
+    could show data that was some minutes old.
+  - An older answer no longer replaces a newer one, for example the sample
+    data after logging in.
+  - One entry without a date no longer breaks the page.
+  - "Backend offline" is no longer shown after a refresh that only failed.
+  - A call that takes too long is ended together with the programs it
+    started, such as a browser. So are running calls when the app is closed.
+  - The memory use no longer grows with every week that is opened.
+- The window closes even if the page does not answer any more.
+- Keyboard shortcuts do nothing while a dialog is open.
+- Web edition: the printed link is right for other loopback addresses, such
+  as `-addr [::1]:8080`.
+- **Extra arguments** are also passed to the code lookup.
+
+### Known limits
+
+- The desktop app can run only once per user session, also with different
+  settings folders.
+- A list that two windows change at the same moment, such as the filtered
+  subjects, still follows the last one. That does not concern the marks.
+- Changes that wait while the backend is down are lost if the app is closed
+  before it is back.
+
 ## [1.3.1] - 2026-12-15
 
 Security fixes. Please update, above all if you use the web edition on a
@@ -187,6 +266,7 @@ First release.
   including two-key sequences.
 - 127 settings in 20 sections, with search, import, export and reset.
 
+[1.4.0]: https://github.com/toolsRebuild/webuntis-frontend/releases/tag/v1.4.0
 [1.3.1]: https://github.com/toolsRebuild/webuntis-frontend/releases/tag/v1.3.1
 [1.3.0]: https://github.com/toolsRebuild/webuntis-frontend/releases/tag/v1.3.0
 [1.2.0]: https://github.com/toolsRebuild/webuntis-frontend/releases/tag/v1.2.0
