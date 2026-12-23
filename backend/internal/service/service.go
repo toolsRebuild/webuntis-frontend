@@ -78,6 +78,10 @@ type Service struct {
 	lastErr     *ErrorInfo
 	lastErrSeq  int // number of the call that failed
 	kick        chan struct{}
+
+	stopping bool
+	quit     chan struct{}  // closed by Shutdown
+	calls    sync.WaitGroup // running provider calls
 }
 
 // New creates the service and subscribes it to settings changes.
@@ -85,7 +89,7 @@ func New(store *settings.Store, factory Factory, bus *events.Bus, log *slog.Logg
 	s := &Service{
 		store: store, factory: factory, bus: bus, log: log, now: time.Now,
 		cache: map[string]cacheEntry{}, inflight: map[string]*call{},
-		kick: make(chan struct{}, 1),
+		kick: make(chan struct{}, 1), quit: make(chan struct{}),
 	}
 	s.cfg = store.Backend()
 	s.prov = factory(s.cfg)
@@ -217,9 +221,9 @@ func (s *Service) loadOnce(ctx context.Context, q provider.Query) (*domain.Snaps
 	// The call is shared, so it must not die with one caller: an HTTP request
 	// that goes away (window closed, reload) would otherwise cancel the CLI for
 	// everyone waiting on it, including the background refresh, which then
-	// reports "untis did not answer in time" for a perfectly healthy backend.
+	// reports a cancelled call for a perfectly healthy backend.
 	// Values are kept; the provider applies its own timeout.
-	c.snap, c.err = prov.Snapshot(context.WithoutCancel(ctx), q)
+	c.snap, c.err = s.call(context.WithoutCancel(ctx), prov, q)
 
 	s.mu.Lock()
 	if c.seq > s.switchSeq {
@@ -238,6 +242,49 @@ func (s *Service) loadOnce(ctx context.Context, q provider.Query) (*domain.Snaps
 
 func windowKey(q provider.Query) string {
 	return q.From.Format("2006-01-02") + ".." + q.To.Format("2006-01-02")
+}
+
+// call asks the provider. Shutdown ends it.
+func (s *Service) call(ctx context.Context, prov provider.Provider, q provider.Query) (*domain.Snapshot, error) {
+	s.mu.Lock()
+	if s.stopping {
+		s.mu.Unlock()
+		return nil, provider.Errorf(provider.KindCancelled, "untisd is stopping")
+	}
+	s.calls.Add(1)
+	s.mu.Unlock()
+	defer s.calls.Done()
+
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go func() {
+		select {
+		case <-s.quit:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	return prov.Snapshot(ctx, q)
+}
+
+// Shutdown ends the running provider calls and waits until they have, but not
+// longer than ctx. An untis program would otherwise outlive untisd.
+func (s *Service) Shutdown(ctx context.Context) error {
+	s.mu.Lock()
+	if !s.stopping {
+		s.stopping = true
+		close(s.quit)
+	}
+	s.mu.Unlock()
+
+	done := make(chan struct{})
+	go func() { s.calls.Wait(); close(done) }()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 // OverviewQuery is the window used for the dashboard and list views.

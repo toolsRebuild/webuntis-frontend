@@ -127,6 +127,58 @@ func TestCancelledCallerDoesNotFailJoinedRequests(t *testing.T) {
 	}
 }
 
+// hangingProvider answers only when its context ends.
+type hangingProvider struct {
+	countingProvider
+	started chan struct{}
+}
+
+func (p *hangingProvider) Snapshot(ctx context.Context, _ provider.Query) (*domain.Snapshot, error) {
+	close(p.started)
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+func TestShutdownEndsRunningCalls(t *testing.T) {
+	p := &hangingProvider{started: make(chan struct{})}
+	store, err := settings.Open(filepath.Join(t.TempDir(), "s.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := New(store, func(settings.Backend) provider.Provider { return p }, events.NewBus(), slog.New(slog.NewTextHandler(io.Discard, nil)))
+	done := make(chan error, 1)
+	go func() { _, _, err := svc.Refresh(context.Background(), false); done <- err }()
+	<-p.started
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := svc.Shutdown(ctx); err != nil {
+		t.Fatalf("the call is still running: %v", err)
+	}
+	if err := <-done; err == nil {
+		t.Error("got no error from the call that was ended")
+	}
+	if _, err := svc.Overview(context.Background(), true); provider.KindOf(err) != provider.KindCancelled {
+		t.Errorf("got %v after the shutdown, want no new call", err)
+	}
+}
+
+func TestShutdownDoesNotWaitForever(t *testing.T) {
+	p := &countingProvider{name: "sample", delay: time.Second} // does not look at its context meanwhile
+	svc, _ := setup(t, map[string]*countingProvider{"sample": p})
+	done := make(chan struct{})
+	go func() { defer close(done); _, _, _ = svc.Refresh(context.Background(), false) }()
+	for p.calls.Load() < 1 {
+		time.Sleep(time.Millisecond)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
+	defer cancel()
+	if err := svc.Shutdown(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("got %v, want the end of the context", err)
+	}
+	<-done
+}
+
 // "Refresh now" during a background refresh, which may answer from the CLI's
 // cache: it needs its own call, and the older answer must not come back.
 func TestRefreshNowOvertakesTheBackgroundRefresh(t *testing.T) {

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"time"
 )
 
 // Result is the outcome of one CLI invocation.
@@ -29,6 +30,11 @@ type InputRunner interface {
 	RunInput(ctx context.Context, name string, args []string, stdin []byte) (Result, error)
 }
 
+// killDelay is how long a program that has ended or was killed may keep a call
+// waiting because something it started still holds its output open. On Unix
+// half of it comes on top: the time between SIGTERM and SIGKILL.
+const killDelay = 2 * time.Second
+
 // ExecRunner runs programs with os/exec.
 type ExecRunner struct {
 	// Env is appended to the current environment.
@@ -43,6 +49,8 @@ func (r ExecRunner) Run(ctx context.Context, name string, args []string) (Result
 func (r ExecRunner) RunInput(ctx context.Context, name string, args []string, stdin []byte) (Result, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Env = append(os.Environ(), r.Env...)
+	cmd.WaitDelay = killDelay
+	killTree(cmd)
 	if stdin != nil {
 		cmd.Stdin = bytes.NewReader(stdin)
 	}
@@ -53,7 +61,7 @@ func (r ExecRunner) RunInput(ctx context.Context, name string, args []string, st
 	res := Result{Stdout: stdout.Bytes(), Stderr: stderr.Bytes()}
 	var exitErr *exec.ExitError
 	switch {
-	case err == nil:
+	case err == nil, errors.Is(err, exec.ErrWaitDelay): // the program itself is done, and so is what it wrote
 		return res, nil
 	case ctx.Err() != nil:
 		return res, ctx.Err()
