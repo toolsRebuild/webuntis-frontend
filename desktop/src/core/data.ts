@@ -108,7 +108,7 @@ export class DataService {
             // Answers still on their way can come from the old source or, as
             // untisd starts those loads over, from the new one: see show().
             this.shown = this.shownFresh = 0;
-            this.switched = this.moved = ++this.started;
+            this.switched = ++this.started;
             this.source = (ev.data as { provider?: string } | undefined)?.provider;
             this.overviewSig.set(null);
             void this.loadStatus();

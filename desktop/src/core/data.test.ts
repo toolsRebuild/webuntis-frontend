@@ -374,14 +374,34 @@ describe("DataService", () => {
     expect(data.overview.get()?.meta.provider).toBe("cli");
   });
 
-  it("does not show why a load for the old source failed", async () => {
+  it("shows why a load failed that untisd started over with the new source", async () => {
     const { overview, calls } = controlledOverview();
     const { data, emit } = setup({ overview });
     data.start();
-    emit({ type: "provider", at: "", data: { provider: "sample" } });
-    calls[0].reject(new ApiError("unreachable", "old", 502));
+    calls[0].resolve(days("cli", "2026-12-01"));
     await tick();
-    expect(data.error.get()).toBeNull();
+    const retry = data.loadOverview(true);
+    emit({ type: "provider", at: "", data: { provider: "cli" } }); // an option of the CLI was changed
+    emit(moved("2026-12-01")); // the background refresh works
+    calls[2].resolve(days("cli", "2026-12-01"));
+    await tick();
+    calls[1].reject(new ApiError("unreachable", "timeout", 502));
+    await retry;
+    expect(data.error.get()?.message).toBe("timeout");
+  });
+
+  it("shows nothing of the old source after a switch, but any answer of the new one", async () => {
+    const { overview, calls } = controlledOverview();
+    const { data, emit } = setup({ overview });
+    data.start();
+    const later = data.loadOverview();
+    calls[1].resolve(from("sample"));
+    await later;
+    emit({ type: "provider", at: "", data: { provider: "cli" } });
+    expect(data.overview.get()).toBeNull();
+    calls[0].resolve(from("cli")); // started before the one that was shown
+    await tick();
+    expect(data.overview.get()?.meta.provider).toBe("cli");
   });
 
   it("is loading while a single load runs", async () => {
