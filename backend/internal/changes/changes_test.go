@@ -113,7 +113,9 @@ func TestAddedAndDroppedLessonsCarryTheirTime(t *testing.T) {
 	mon := func(start, end, subj string) domain.Lesson { return at("2026-10-05", start, end, subj) }
 	cancelled := mon("08:55", "09:40", "ENG")
 	cancelled.Cancelled = true
-	old := []domain.Lesson{mon("08:00", "09:40", "MATH"), mon("09:45", "10:30", "ART"), at("2026-10-06", "08:55", "09:40", "GEO")}
+	trip := mon("09:00", "09:30", "")
+	trip.Subjects, trip.Info, trip.Removed = nil, "Trip", true
+	old := []domain.Lesson{trip, mon("08:00", "09:40", "MATH"), mon("09:45", "10:30", "ART"), at("2026-10-06", "08:55", "09:40", "GEO")}
 	cur := []domain.Lesson{mon("08:00", "08:55", "MATH"), mon("08:55", "09:45", "REL"), cancelled, at("2026-10-06", "08:55", "09:40", "GEO")}
 	text := func(slots []Slot) string {
 		var parts []string
@@ -122,7 +124,10 @@ func TestAddedAndDroppedLessonsCarryTheirTime(t *testing.T) {
 			if s.Cancelled {
 				text += " cancelled"
 			}
-			if len(s.Subjects) != 1 || s.Subjects[0].Short != s.Subject {
+			if s.Removed {
+				text += " removed"
+			}
+			if s.Subject != "Trip" && (len(s.Subjects) != 1 || s.Subjects[0].Short != s.Subject) {
 				t.Errorf("%s has the subjects %v", text, s.Subjects)
 			}
 			parts = append(parts, text)
@@ -130,9 +135,10 @@ func TestAddedAndDroppedLessonsCarryTheirTime(t *testing.T) {
 		return strings.Join(parts, ", ")
 	}
 	want := map[string][2]string{
-		"lesson-added REL":   {"MATH 08:00-09:40", "REL 08:55-09:45, ENG 08:55-09:40 cancelled"},
-		"lesson-added ENG":   {"MATH 08:00-09:40", "REL 08:55-09:45, ENG 08:55-09:40 cancelled"},
-		"lesson-dropped ART": {"ART 09:45-10:30", ""},
+		"lesson-added REL":    {"Trip 09:00-09:30 removed, MATH 08:00-09:40", "REL 08:55-09:45, ENG 08:55-09:40 cancelled"},
+		"lesson-added ENG":    {"Trip 09:00-09:30 removed, MATH 08:00-09:40", "REL 08:55-09:45, ENG 08:55-09:40 cancelled"},
+		"lesson-dropped ART":  {"ART 09:45-10:30", ""},
+		"lesson-dropped Trip": {"Trip 09:00-09:30 removed, MATH 08:00-09:40", "REL 08:55-09:45, ENG 08:55-09:40 cancelled"},
 	}
 	got := map[string][2]string{}
 	for _, c := range Diff(snap("2026-10-05", "2026-10-09", old...), snap("2026-10-05", "2026-10-09", cur...)) {

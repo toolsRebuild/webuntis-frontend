@@ -160,9 +160,13 @@ describe("visibleChanges", () => {
       ["tell it for a second hidden one of a subject", hideRel, "REL 1, MATH 1", "REL 1 *, REL 1 *", "+REL +REL -MATH"],
       ["tell it when the new shown one is cancelled and hidden", hideRelAndCancelled, "MATH 1", "REL 1, ENG 1 x*", "+REL -MATH"],
       ["tell it for a short lesson", hideRel, "MATH 08:00-08:15", "REL 08:00-08:15", "+REL -MATH"],
+      ["tell it when a longer one takes a short lesson", hideRel, "MATH 08:00-08:20", "REL 1", "+REL -MATH"],
+      ["tell it from 21 minutes on", hideRel, "MATH 1", "REL 08:24-09:09", "+REL -MATH"],
+      ["tell it beside one of the subject that was cancelled before", hideRelAndCancelled, "MATH 1 x, MATH 1", "MATH 1 x, REL 1", "+REL -MATH"],
 
       // nothing is lost, or not because of the hidden lesson
       ["stay quiet at another time", hideRel, "MATH 1", "REL 2", "-MATH"],
+      ["stay quiet about 20 minutes", hideRel, "MATH 1", "REL 08:25-09:10", "-MATH"],
       ["stay quiet when a shown one takes the time as well", hideRel, "MATH 1", "REL 1, ENG 1-2", "+ENG -MATH"],
       ["stay quiet when a shown one takes the time that is lost", hideRel, "MATH 2", "REL 1-2, ENG 2", "+ENG -MATH"],
       ["stay quiet when the shown one goes on", hideRel, "MATH 1-2", "MATH 1, MATH 2, REL 2", "+MATH"],
@@ -181,6 +185,8 @@ describe("visibleChanges", () => {
       ["stay quiet about it when cancelled lessons are hidden", hideRelAndCancelled, "MATH 1", "MATH 1 x*", ""],
       ["stay quiet about it beside a hidden one", hideRelAndCancelled, "MATH 1", "MATH 1 x*, REL 1", ""],
       ["stay quiet about it for one half", hideRelAndCancelled, "MATH 1-2", "MATH 1, MATH 2 x*", ""],
+      ["stay quiet about it for both halves", hideRelAndCancelled, "MATH 1-2", "MATH 1 x*, MATH 2 x*", ""],
+      ["tell a new info text beside a cancelled one", hideRelAndCancelled, "MATH 1, ENG 1", "MATH 1 *, ENG 1 x", "+MATH -MATH"],
       ["tell a new one beside a cancelled one", hideRelAndCancelled, "", "MATH 1, MATH 1 x", "+MATH"],
       ["tell that another one is gone", hideRelAndCancelled, "MATH 1, MATH 1", "MATH 1 x*", "-MATH -MATH"],
     ])("%s", async (_, settings, old, cur, want) => {

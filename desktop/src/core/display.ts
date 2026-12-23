@@ -154,22 +154,26 @@ export class Display {
     const allowed = (c: Change | Slot) => !(hideCancelled && c.cancelled) && !(hideRemoved && c.removed);
     const shown = (c: Change | Slot) => kept(c) && allowed(c);
 
+    const length = (l: Change | Slot) => minutes(l.end) - minutes(l.start);
+
     // Fewer lessons that the user attends than before, and more of the hidden
-    // one. A lesson that was only cancelled is still there.
+    // one. Those that are cancelled now count as attended.
     const replaces = (a: Change) => {
       const same = (l: Slot) => l.subject === a.subject;
       const lost = minutesWhere(a, (before, now) => {
         const attended = before.filter(shown);
-        const left = now.filter((l) => shown(l) || (kept(l) && attended.some((b) => b.subject === l.subject)));
-        return attended.length > left.length && before.filter(same).length < now.filter(same).length;
+        const off = (list: Slot[], subject: string) => list.filter((l) => l.subject === subject && kept(l) && !allowed(l)).length;
+        const newlyOff = [...new Set(attended.map((l) => l.subject))].reduce((n, s) => n + Math.max(0, off(now, s) - off(before, s)), 0);
+        return attended.length > now.filter(shown).length + newlyOff && before.filter(same).length < now.filter(same).length;
       });
-      return lost > Math.min(MIN_LOST, (minutes(a.end) - minutes(a.start)) / 2);
+      // Half of the shortest lesson is enough if there are very short ones.
+      return lost > Math.min(MIN_LOST, ...[a, ...(a.before ?? []).filter(shown)].map((l) => length(l) / 2));
     };
     // A new info text drops a lesson and adds it again. If it comes with a
     // state that the user hides, nothing is gone.
     const onlyHidden = (d: Change) => {
       const same = (l: Slot) => l.subject === d.subject;
-      return (d.now ?? []).some((l) => same(l) && !allowed(l)) && !minutesWhere(d, (before, now) => before.filter(same).length > now.filter(same).length);
+      return (d.now ?? []).some((l) => same(l) && !allowed(l)) && minutesWhere(d, (before, now) => before.filter(same).length > now.filter(same).length) <= MIN_LOST;
     };
     return changes.filter((c) => {
       if (c.kind === "message-new") return true;
