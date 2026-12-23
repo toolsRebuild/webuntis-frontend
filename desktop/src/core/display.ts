@@ -52,10 +52,20 @@ function overlap(a: Change, b: Change): boolean {
   return a.start === b.start || ((a.start ?? "") < (b.end ?? "") && (b.start ?? "") < (a.end ?? ""));
 }
 
-/** An added and a dropped lesson that differ only in their info text. */
+/** Whether c takes up all the time that a and b have in common. */
+function covers(c: Change, a: Change, b: Change): boolean {
+  const from = [a.start ?? "", b.start ?? ""].sort()[1];
+  const to = [a.end ?? "", b.end ?? ""].sort()[0];
+  return c.date === a.date && (c.start ?? "") <= from && (c.end ?? "") >= to;
+}
+
+/**
+ * An added and a dropped lesson that differ only in their info text. Events
+ * have nothing else to tell them apart, so they are never the same.
+ */
 function sameLesson(a: Change, b: Change): boolean {
   const codes = (c: Change) => (c.subjects ?? []).filter((s) => s.status !== "REMOVED").map((s) => s.short).sort().join();
-  return overlap(a, b) && codes(a) === codes(b);
+  return a.date === b.date && a.start === b.start && codes(a) !== "" && codes(a) === codes(b);
 }
 
 export class Display {
@@ -145,11 +155,18 @@ export class Display {
     const dropped = changes.filter((c) => c.kind === "lesson-dropped");
     const gone = dropped.filter((d) => shown(d) && !added.some((a) => sameLesson(a, d)));
     const came = added.filter((a) => shown(a) && !dropped.some((d) => sameLesson(a, d)));
-    // A hidden lesson in the place of a shown one that nothing else shown took.
+    // A hidden lesson in the place of a shown one, unless another shown one
+    // took all of that time as well.
     const replacing = added.filter(
-      (a) => allowed(a) && !dropped.some((d) => sameLesson(a, d)) && gone.some((d) => overlap(a, d) && !came.some((other) => overlap(other, d))),
+      (a) =>
+        allowed(a) &&
+        !dropped.some((d) => sameLesson(a, d)) &&
+        gone.some((d) => overlap(a, d) && !came.some((other) => covers(other, a, d))),
     );
-    return changes.filter((c) => c.kind === "message-new" || shown(c) || replacing.includes(c));
+    // A cancellation with an info text also drops the lesson without it. When
+    // the user does not want to hear of the one, the other says nothing new.
+    const half = (c: Change) => c.kind === "lesson-dropped" && added.some((a) => sameLesson(a, c) && !allowed(a));
+    return changes.filter((c) => c.kind === "message-new" || (shown(c) && !half(c)) || replacing.includes(c));
   }
 
   /**
