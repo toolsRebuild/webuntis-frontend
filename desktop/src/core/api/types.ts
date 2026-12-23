@@ -158,6 +158,29 @@ export interface Change {
   subject?: string;
   detail?: string;
   ref?: string;
+  /** Only for lessons. */
+  end?: string;
+  /** With the long names, for the filters. Missing when there are none. */
+  subjects?: Element[];
+  /** The state of the lesson, whatever the change is. */
+  cancelled?: boolean;
+  removed?: boolean;
+  /**
+   * What the timetable had and has in the time of an added or dropped lesson,
+   * that lesson included.
+   */
+  before?: Slot[];
+  now?: Slot[];
+}
+
+/** A lesson in Change.before or Change.now. */
+export interface Slot {
+  start: string;
+  end: string;
+  subject: string;
+  subjects: Element[] | null;
+  cancelled?: boolean;
+  removed?: boolean;
 }
 
 export type ErrorKind =

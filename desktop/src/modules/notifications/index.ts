@@ -39,7 +39,7 @@ function logged(ctx: AppContext): Logged[] {
 
 /** The changes the user wants to hear about. */
 export function wanted(ctx: AppContext, changes: Change[], todayISO: string): Change[] {
-  return changes.filter(
+  return ctx.display.visibleChanges(changes).filter(
     (c) => opt<boolean>(ctx, `kinds.${c.kind}`) && !(opt<boolean>(ctx, "onlyUpcoming") && c.date && c.date < todayISO),
   );
 }
@@ -52,7 +52,9 @@ export async function announce(ctx: AppContext, changes: Change[], now = new Dat
   const list = wanted(ctx, changes, todayISO);
   if (!list.length) return;
 
-  const history = [...list.map((change) => ({ at: now.toISOString(), change })), ...logged(ctx)];
+  // What only the filters need would just make the settings file longer.
+  const entries = list.map(({ end, subjects, cancelled, removed, before, now: _, ...change }) => ({ at: now.toISOString(), change }));
+  const history = [...entries, ...logged(ctx)];
   ctx.settings.set(HISTORY, history.slice(0, opt<number>(ctx, "historySize")));
 
   const max = opt<number>(ctx, "maxSeparate");

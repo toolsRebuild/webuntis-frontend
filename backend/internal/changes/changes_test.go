@@ -3,6 +3,7 @@ package changes
 import (
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/seesee010/webuntis-frontend/backend/internal/domain"
@@ -65,6 +66,93 @@ func TestLessonChanges(t *testing.T) {
 	}
 	if got[Cancelled].Subject != "MATH" || got[LessonDropped].Subject != "HIST" || got[LessonAdded].Subject != "CS" {
 		t.Errorf("changes = %+v", got)
+	}
+}
+
+// The frontend filters by the subjects, which Subject alone does not allow: a
+// filter can name a subject by its long name.
+func TestChangesCarryTheirSubjects(t *testing.T) {
+	subjects := []domain.Element{{Short: "MATH", Long: "Mathematics"}}
+	l := lesson("2026-10-05", "08:00", "MATH", "AMB", "R101")
+	l.Subjects = subjects
+	full := snap("2026-10-05", "2026-10-09", l)
+	full.Exams = []domain.Exam{{ID: "e", Date: "2026-10-06", Subjects: subjects}}
+	full.Homework = []domain.Homework{{ID: "h", Date: "2026-10-06", Subjects: subjects}}
+	empty := snap("2026-10-05", "2026-10-09")
+
+	got := append(Diff(empty, full), Diff(full, empty)...)
+	if len(got) != 5 {
+		t.Fatalf("changes = %+v, want 5", got)
+	}
+	for _, c := range got {
+		if len(c.Subjects) != 1 || c.Subjects[0] != subjects[0] {
+			t.Errorf("%s: got subjects %+v, want %+v", c.Kind, c.Subjects, subjects)
+		}
+	}
+}
+
+// With an info text a cancellation is a new lesson that is cancelled.
+func TestChangesCarryTheStateOfTheLesson(t *testing.T) {
+	l := lesson("2026-10-05", "08:00", "MATH", "AMB", "R101")
+	l.End = "08:50"
+	gone := l
+	gone.Cancelled, gone.Removed, gone.Info = true, true, "Training course"
+	planned, cancelled := snap("2026-10-05", "2026-10-09", l), snap("2026-10-05", "2026-10-09", gone)
+	got := kinds(Diff(planned, cancelled))
+	if c := got[LessonAdded]; !c.Cancelled || !c.Removed || c.End != "08:50" {
+		t.Errorf("added: got %+v, want it cancelled and removed, until 08:50", c)
+	}
+	if c := got[LessonDropped]; c.Cancelled || c.Removed {
+		t.Errorf("dropped: got %+v, want the state it had", c)
+	}
+	// and the other way round, once the lesson takes place after all
+	if c := kinds(Diff(cancelled, planned))[LessonDropped]; !c.Cancelled || !c.Removed || c.End != "08:50" {
+		t.Errorf("dropped: got %+v, want it cancelled and removed, until 08:50", c)
+	}
+}
+
+func TestAddedAndDroppedLessonsCarryTheirTime(t *testing.T) {
+	at := func(date, start, end, subj string) domain.Lesson {
+		l := lesson(date, start, subj, "AMB", "R101")
+		l.End = end
+		return l
+	}
+	mon := func(start, end, subj string) domain.Lesson { return at("2026-10-05", start, end, subj) }
+	cancelled := mon("08:55", "09:40", "ENG")
+	cancelled.Cancelled = true
+	trip := mon("09:00", "09:30", "")
+	trip.Subjects, trip.Info, trip.Removed = nil, "Trip", true
+	old := []domain.Lesson{trip, mon("08:00", "09:40", "MATH"), mon("09:45", "10:30", "ART"), at("2026-10-06", "08:55", "09:40", "GEO")}
+	cur := []domain.Lesson{mon("08:00", "08:55", "MATH"), mon("08:55", "09:45", "REL"), cancelled, at("2026-10-06", "08:55", "09:40", "GEO")}
+	text := func(slots []Slot) string {
+		var parts []string
+		for _, s := range slots {
+			text := s.Subject + " " + s.Start + "-" + s.End
+			if s.Cancelled {
+				text += " cancelled"
+			}
+			if s.Removed {
+				text += " removed"
+			}
+			if s.Subject != "Trip" && (len(s.Subjects) != 1 || s.Subjects[0].Short != s.Subject) {
+				t.Errorf("%s has the subjects %v", text, s.Subjects)
+			}
+			parts = append(parts, text)
+		}
+		return strings.Join(parts, ", ")
+	}
+	want := map[string][2]string{
+		"lesson-added REL":    {"Trip 09:00-09:30 removed, MATH 08:00-09:40", "REL 08:55-09:45, ENG 08:55-09:40 cancelled"},
+		"lesson-added ENG":    {"Trip 09:00-09:30 removed, MATH 08:00-09:40", "REL 08:55-09:45, ENG 08:55-09:40 cancelled"},
+		"lesson-dropped ART":  {"ART 09:45-10:30", ""},
+		"lesson-dropped Trip": {"Trip 09:00-09:30 removed, MATH 08:00-09:40", "REL 08:55-09:45, ENG 08:55-09:40 cancelled"},
+	}
+	got := map[string][2]string{}
+	for _, c := range Diff(snap("2026-10-05", "2026-10-09", old...), snap("2026-10-05", "2026-10-09", cur...)) {
+		got[c.Kind+" "+c.Subject] = [2]string{text(c.Before), text(c.Now)}
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got  %q\nwant %q", got, want)
 	}
 }
 
@@ -431,7 +519,11 @@ func TestParallelLessonsWithTheSameSubject(t *testing.T) {
 		reversed := slices.Clone(c.cur)
 		slices.Reverse(reversed)
 		for order, cur := range map[string][]domain.Lesson{"in order": c.cur, "reversed": reversed} {
-			if got := Diff(snap("2026-10-05", "2026-10-09", c.old...), snap("2026-10-05", "2026-10-09", cur...)); !reflect.DeepEqual(got, c.want) {
+			got := Diff(snap("2026-10-05", "2026-10-09", c.old...), snap("2026-10-05", "2026-10-09", cur...))
+			for i := range got { // see TestChangesCarryTheirSubjects and the test after it for these
+				got[i].Subjects, got[i].Cancelled = nil, false
+			}
+			if !reflect.DeepEqual(got, c.want) {
 				t.Errorf("%s, %s: got %+v, want %+v", c.name, order, got, c.want)
 			}
 		}
