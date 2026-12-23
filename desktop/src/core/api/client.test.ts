@@ -75,7 +75,7 @@ describe("ApiClient", () => {
       static all: Source[] = [];
       listeners: Record<string, (m: MessageEvent<string>) => void> = {};
       onopen = () => {};
-      onerror = () => {};
+      onerror: (ev?: Event) => void = () => {};
       close = vi.fn();
       constructor(readonly url: string) {
         Source.all.push(this);
@@ -134,6 +134,18 @@ describe("ApiClient", () => {
       await app.status(); // and so do the requests
       expect(fetch).toHaveBeenCalledWith("http://127.0.0.1:2/api/status", expect.objectContaining({ headers: { Authorization: "Bearer new" } }));
       expect(reload).not.toHaveBeenCalled();
+    });
+
+    it("stays connected when untisd reports an error", async () => {
+      const app = new ApiClient({ baseUrl: "http://127.0.0.1:1", token: "old" });
+      const got: unknown[] = [];
+      app.events((ev) => got.push(ev), (connected) => got.push(connected));
+      const event = new MessageEvent<string>("error", { data: '{"type":"error"}' });
+      Source.all[0].listeners.error(event); // the browser calls both
+      Source.all[0].onerror(event);
+      await pass(5_000);
+      expect(got).toEqual([{ type: "error" }]);
+      expect(Source.all[0].close).not.toHaveBeenCalled();
     });
 
     it("does not try again and again without a pause", async () => {

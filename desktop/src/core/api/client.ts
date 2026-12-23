@@ -241,7 +241,8 @@ export class ApiClient {
         wait = reconnectFirst;
         onState?.(true);
       };
-      source.onerror = () => {
+      source.onerror = (ev) => {
+        if (ev instanceof MessageEvent) return; // untisd's own event "error"
         onState?.(false);
         if ("__TAURI_INTERNALS__" in window) void openAgain();
       };
