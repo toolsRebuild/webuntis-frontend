@@ -237,6 +237,20 @@ func TestBackendDefaultsAndOverrides(t *testing.T) {
 	}
 }
 
+func TestBackendLimits(t *testing.T) {
+	for _, c := range []struct{ minutes, back, ahead, wantMinutes, wantBack, wantAhead int }{
+		{10, 30, 60, 10, 30, 60},
+		{1440, 366, 366, 1440, 366, 366},
+		{200_000_000, 100_000, 100_000, 1440, 366, 366},
+		{-1, -5, 0, 0, 0, 1},
+	} {
+		b := BackendFrom(Document{"backend": map[string]any{"refreshMinutes": c.minutes, "daysBack": c.back, "daysAhead": c.ahead}})
+		if b.RefreshMinutes != c.wantMinutes || b.DaysBack != c.wantBack || b.DaysAhead != c.wantAhead {
+			t.Errorf("%+v: got %d minutes, %d back, %d ahead", c, b.RefreshMinutes, b.DaysBack, b.DaysAhead)
+		}
+	}
+}
+
 func must(t *testing.T, err error) {
 	t.Helper()
 	if err != nil {

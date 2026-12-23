@@ -127,6 +127,159 @@ func TestCancelledCallerDoesNotFailJoinedRequests(t *testing.T) {
 	}
 }
 
+func TestCacheHitKeepsTheLifetime(t *testing.T) {
+	p := &countingProvider{name: "sample", room: "R1"}
+	svc, _ := setup(t, map[string]*countingProvider{"sample": p})
+	clock := time.Now()
+	svc.now = func() time.Time { return clock }
+	for range 3 {
+		if _, err := svc.Overview(context.Background(), false); err != nil {
+			t.Fatal(err)
+		}
+		clock = clock.Add(svc.ttl() / 2)
+	}
+	if n := p.calls.Load(); n != 2 {
+		t.Errorf("provider called %d times, want 2", n)
+	}
+}
+
+// A background refresh that takes longer than the lifetime of the cache must
+// still notice that "Refresh now" was faster.
+func TestEvictedWindowIsNotReplacedByAnOlderAnswer(t *testing.T) {
+	gate := make(chan struct{})
+	p := &countingProvider{name: "sample", room: "R1", gate: gate}
+	svc, _ := setup(t, map[string]*countingProvider{"sample": p})
+	var late atomic.Bool
+	start := time.Now()
+	svc.now = func() time.Time {
+		if late.Load() {
+			return start.Add(svc.ttl())
+		}
+		return start
+	}
+	ctx := context.Background()
+	done := make(chan *domain.Snapshot, 1)
+	go func() { snap, _ := svc.Overview(ctx, false); done <- snap }() // the slow background refresh
+	for p.calls.Load() < 1 {
+		time.Sleep(time.Millisecond)
+	}
+	p.mu.Lock()
+	p.room, p.gate = "R2", nil
+	p.mu.Unlock()
+	refreshed := make(chan error, 1)
+	go func() { _, _, err := svc.Refresh(ctx, true); refreshed <- err }() // "Refresh now"
+	select {
+	case err := <-refreshed:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		close(gate)
+		t.Fatal("refresh now waits for the background refresh, want its own call")
+	}
+	late.Store(true)
+	week := start.AddDate(0, 0, 7)
+	if _, err := svc.Snapshot(ctx, provider.Query{From: week, To: week}); err != nil { // evicts what has expired
+		t.Fatal(err)
+	}
+	close(gate)
+	if room := (<-done).Lessons[0].Rooms[0].Short; room != "R2" {
+		t.Errorf("got room %s, want the newer R2", room)
+	}
+}
+
+// The same when browsing would push the window out.
+func TestBrowsingKeepsAWindowThatIsStillLoading(t *testing.T) {
+	gate := make(chan struct{})
+	p := &countingProvider{name: "sample", room: "R1", gate: gate}
+	svc, _ := setup(t, map[string]*countingProvider{"sample": p})
+	start := time.Now()
+	load := func(i int, fresh bool) *domain.Snapshot {
+		from := start.AddDate(0, 0, 7*i)
+		snap, err := svc.Snapshot(context.Background(), provider.Query{From: from, To: from.AddDate(0, 0, 6), Fresh: fresh})
+		if err != nil {
+			t.Error(err)
+			return nil
+		}
+		return snap
+	}
+	done := make(chan *domain.Snapshot, 1)
+	go func() { done <- load(0, false) }()
+	for p.calls.Load() < 1 {
+		time.Sleep(time.Millisecond)
+	}
+	p.mu.Lock()
+	p.room, p.gate = "R2", nil
+	p.mu.Unlock()
+	load(0, true)
+	for i := range maxCachedWindows + 1 {
+		load(i+1, false)
+	}
+	close(gate)
+	if snap := <-done; snap == nil || snap.Lessons[0].Rooms[0].Short != "R2" {
+		t.Errorf("got %+v, want the newer R2", snap)
+	}
+	svc.mu.Lock()
+	defer svc.mu.Unlock()
+	if n := len(svc.cache); n > maxCachedWindows+1 {
+		t.Errorf("got %d windows, want at most %d and the overview", n, maxCachedWindows)
+	}
+}
+
+func TestCacheIsBounded(t *testing.T) {
+	p := &countingProvider{name: "sample", room: "R1"}
+	svc, _ := setup(t, map[string]*countingProvider{"sample": p})
+	start := time.Date(2026, 10, 5, 8, 0, 0, 0, time.Local)
+	clock := start
+	svc.now = func() time.Time { return clock }
+	// load reports whether the provider had to be asked
+	load := func(q provider.Query) bool {
+		t.Helper()
+		clock = clock.Add(time.Second)
+		before := p.calls.Load()
+		if _, err := svc.Snapshot(context.Background(), q); err != nil {
+			t.Fatal(err)
+		}
+		return p.calls.Load() > before
+	}
+	week := func(i int) provider.Query {
+		from := start.AddDate(0, 0, 7*i)
+		return provider.Query{From: from, To: from.AddDate(0, 0, 6)}
+	}
+
+	load(svc.OverviewQuery(false))
+	for i := range maxCachedWindows {
+		load(week(i))
+	}
+	if load(week(0)) {
+		t.Error("week 0 was loaded again, want it cached")
+	}
+	load(week(maxCachedWindows)) // one too many: week 1 was not used for longest
+	if n := len(svc.cache); n != maxCachedWindows+1 {
+		t.Errorf("got %d windows, want %d and the overview", n, maxCachedWindows)
+	}
+	for _, c := range []struct {
+		name string
+		q    provider.Query
+		want bool
+	}{
+		{"overview", svc.OverviewQuery(false), false},
+		{"week 0", week(0), false},
+		{"week 2", week(2), false},
+		{"week 1", week(1), true},
+	} {
+		if got := load(c.q); got != c.want {
+			t.Errorf("%s: loaded again = %v, want %v", c.name, got, c.want)
+		}
+	}
+
+	clock = clock.Add(svc.ttl())
+	load(week(100))
+	if n := len(svc.cache); n != 1 {
+		t.Errorf("got %d windows after the others expired, want 1", n)
+	}
+}
+
 // hangingProvider answers only when its context ends.
 type hangingProvider struct {
 	countingProvider
