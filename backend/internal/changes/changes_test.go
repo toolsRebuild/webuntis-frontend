@@ -104,53 +104,42 @@ func TestChangesCarryTheStateOfTheLesson(t *testing.T) {
 	}
 }
 
-func TestLessonLosesItsSecondHalf(t *testing.T) {
-	at := func(start, end, subj string) domain.Lesson {
-		l := lesson("2026-10-05", start, subj, "AMB", "R101")
+func TestAddedAndDroppedLessonsCarryTheirTime(t *testing.T) {
+	at := func(date, start, end, subj string) domain.Lesson {
+		l := lesson(date, start, subj, "AMB", "R101")
 		l.End = end
 		return l
 	}
-	other := at("08:55", "09:40", "REL")
-	other.Date = "2026-10-06"
-	moved := at("08:55", "09:40", "ART")
-	moved.Rooms = []domain.Element{{Short: "R102"}}
-	late := at("09:45", "10:30", "ART")
-	late.Rooms = moved.Rooms
-	gone := at("09:45", "10:30", "REL")
-	gone.Date = other.Date
-	math := at("08:00", "09:40", "MATH")
-	for _, tc := range []struct {
-		name string
-		old  []domain.Lesson // besides the double lesson
-		cur  []domain.Lesson
-		want string
-	}{
-		{"to another lesson", nil, []domain.Lesson{at("08:00", "08:45", "MATH"), at("08:55", "09:40", "REL")}, "lesson-dropped MATH 08:45-09:40, lesson-added REL 08:55-09:40"},
-		{"to nobody, as on a day with short lessons", nil, []domain.Lesson{at("08:00", "08:45", "MATH"), at("09:40", "10:30", "REL")}, "lesson-added REL 09:40-10:30"},
-		{"and there is a new one on another day", nil, []domain.Lesson{at("08:00", "08:45", "MATH"), other}, "lesson-added REL 08:55-09:40"},
-		{"nothing, there is only a parallel one", nil, []domain.Lesson{at("08:00", "09:40", "MATH"), at("08:55", "09:40", "REL")}, "lesson-added REL 08:55-09:40"},
-		{"nothing, the new one is in the first half", nil, []domain.Lesson{at("08:00", "08:45", "MATH"), at("08:00", "08:45", "REL")}, "lesson-added REL 08:00-08:45"},
-		{"nothing, the one there only has another room", []domain.Lesson{at("08:55", "09:40", "ART")}, []domain.Lesson{at("08:00", "08:45", "MATH"), moved}, "room-change ART 08:55-09:40"},
-		{"nothing, it only became two lessons", nil, []domain.Lesson{at("08:00", "08:45", "MATH"), at("08:55", "09:40", "MATH")}, "lesson-added MATH 08:55-09:40"},
-		{"nothing, the day has short lessons", []domain.Lesson{at("09:45", "10:30", "REL")}, []domain.Lesson{at("08:00", "09:10", "MATH"), at("09:15", "09:50", "REL")}, "lesson-added REL 09:15-09:50, lesson-dropped REL 09:45-10:30"},
-		{"to one that got longer", []domain.Lesson{at("09:45", "10:30", "REL")}, []domain.Lesson{at("08:00", "08:45", "MATH"), at("08:55", "10:30", "REL")}, "lesson-dropped MATH 08:45-09:40, lesson-added REL 08:55-10:30, lesson-dropped REL 09:45-10:30"},
-		{"to one that came from later on the day", []domain.Lesson{at("11:00", "11:45", "REL")}, []domain.Lesson{at("08:00", "08:45", "MATH"), at("08:55", "09:40", "REL")}, "lesson-dropped MATH 08:45-09:40, lesson-added REL 08:55-09:40, lesson-dropped REL 11:00-11:45"},
-		{"to one that comes when a third one goes", []domain.Lesson{at("09:45", "10:30", "ART")}, []domain.Lesson{at("08:00", "08:45", "MATH"), at("08:55", "09:50", "REL")}, "lesson-dropped MATH 08:45-09:40, lesson-added REL 08:55-09:50, lesson-dropped ART 09:45-10:30"},
-		{"to one that is also there later, in another room", []domain.Lesson{at("09:45", "10:30", "ART")}, []domain.Lesson{at("08:00", "08:45", "MATH"), at("08:55", "09:50", "ART"), late}, "lesson-dropped MATH 08:45-09:40, lesson-added ART 08:55-09:50, room-change ART 09:45-10:30"},
-		{"to one that goes on another day", []domain.Lesson{gone}, []domain.Lesson{at("08:00", "08:45", "MATH"), at("08:55", "09:50", "REL")}, "lesson-dropped MATH 08:45-09:40, lesson-added REL 08:55-09:50, lesson-dropped REL 09:45-10:30"},
-		{"nothing, a parallel one is gone as well", []domain.Lesson{at("08:55", "09:40", "REL")}, []domain.Lesson{at("08:00", "08:45", "MATH")}, "lesson-dropped REL 08:55-09:40"},
-		{"nothing, it got longer", nil, []domain.Lesson{at("08:00", "10:30", "MATH"), at("08:55", "10:45", "REL")}, "lesson-added REL 08:55-10:45"},
-		{"nothing, its end is not known", nil, []domain.Lesson{at("08:00", "", "MATH"), at("08:55", "09:40", "REL")}, "lesson-added REL 08:55-09:40"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			var got []string
-			for _, c := range Diff(snap("2026-10-05", "2026-10-09", append(tc.old, math)...), snap("2026-10-05", "2026-10-09", tc.cur...)) {
-				got = append(got, c.Kind+" "+c.Subject+" "+c.Start+"-"+c.End)
+	mon := func(start, end, subj string) domain.Lesson { return at("2026-10-05", start, end, subj) }
+	cancelled := mon("08:55", "09:40", "ENG")
+	cancelled.Cancelled = true
+	old := []domain.Lesson{mon("08:00", "09:40", "MATH"), mon("09:45", "10:30", "ART"), at("2026-10-06", "08:55", "09:40", "GEO")}
+	cur := []domain.Lesson{mon("08:00", "08:55", "MATH"), mon("08:55", "09:45", "REL"), cancelled, at("2026-10-06", "08:55", "09:40", "GEO")}
+	text := func(slots []Slot) string {
+		var parts []string
+		for _, s := range slots {
+			text := s.Subject + " " + s.Start + "-" + s.End
+			if s.Cancelled {
+				text += " cancelled"
 			}
-			if s := strings.Join(got, ", "); s != tc.want {
-				t.Errorf("got %q, want %q", s, tc.want)
+			if len(s.Subjects) != 1 || s.Subjects[0].Short != s.Subject {
+				t.Errorf("%s has the subjects %v", text, s.Subjects)
 			}
-		})
+			parts = append(parts, text)
+		}
+		return strings.Join(parts, ", ")
+	}
+	want := map[string][2]string{
+		"lesson-added REL":   {"MATH 08:00-09:40", "REL 08:55-09:45, ENG 08:55-09:40 cancelled"},
+		"lesson-added ENG":   {"MATH 08:00-09:40", "REL 08:55-09:45, ENG 08:55-09:40 cancelled"},
+		"lesson-dropped ART": {"ART 09:45-10:30", ""},
+	}
+	got := map[string][2]string{}
+	for _, c := range Diff(snap("2026-10-05", "2026-10-09", old...), snap("2026-10-05", "2026-10-09", cur...)) {
+		got[c.Kind+" "+c.Subject] = [2]string{text(c.Before), text(c.Now)}
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got  %q\nwant %q", got, want)
 	}
 }
 

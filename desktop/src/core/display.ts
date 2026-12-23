@@ -1,4 +1,4 @@
-import type { Change, Element, Exam, Homework, Lesson } from "./api/types";
+import type { Change, Element, Exam, Homework, Lesson, Slot } from "./api/types";
 import type { SettingsStore } from "./settings";
 
 /**
@@ -47,25 +47,25 @@ function matchesEntry(el: Element, entry: string): boolean {
   return el.short.toLowerCase() === e || (el.long ?? "").toLowerCase() === e;
 }
 
-function overlap(a: Change, b: Change): boolean {
-  if (a.date !== b.date) return false;
-  return a.start === b.start || ((a.start ?? "") < (b.end ?? "") && (b.start ?? "") < (a.end ?? ""));
+/** A replaced lesson lost more time than this, in minutes. Less is a break, or
+ * lessons that only begin and end a bit earlier. */
+const MIN_LOST = 20;
+
+function minutes(clock = ""): number {
+  const [h, m] = clock.split(":").map(Number);
+  return h * 60 + m;
 }
 
-/** Whether c takes up all the time that a and b have in common. */
-function covers(c: Change, a: Change, b: Change): boolean {
-  const from = [a.start ?? "", b.start ?? ""].sort()[1];
-  const to = [a.end ?? "", b.end ?? ""].sort()[0];
-  return c.date === a.date && (c.start ?? "") <= from && (c.end ?? "") >= to;
-}
-
-/**
- * An added and a dropped lesson that differ only in their info text. Events
- * have nothing else to tell them apart, so they are never the same.
- */
-function sameLesson(a: Change, b: Change): boolean {
-  const codes = (c: Change) => (c.subjects ?? []).filter((s) => s.status !== "REMOVED").map((s) => s.short).sort().join();
-  return a.date === b.date && a.start === b.start && a.end === b.end && codes(a) !== "" && codes(a) === codes(b);
+/** For how many minutes of the changed lesson the test is true for the lessons
+ * that took place before and those that do now. */
+function minutesWhere({ start = "", end = "", before = [], now = [] }: Change, test: (before: Slot[], now: Slot[]) => boolean): number {
+  const clocks = [start, end, ...[...before, ...now].flatMap((l) => [l.start, l.end])].filter((t) => t >= start && t <= end).sort();
+  let sum = 0;
+  for (let i = 1; i < clocks.length; i++) {
+    const during = (l: Slot) => l.start <= clocks[i - 1] && l.end >= clocks[i];
+    if (test(before.filter(during), now.filter(during))) sum += minutes(clocks[i]) - minutes(clocks[i - 1]);
+  }
+  return sum;
 }
 
 export class Display {
@@ -140,37 +140,42 @@ export class Display {
   }
 
   /**
-   * Changes in what the user wants to see. A lesson whose subject changes
-   * comes as a dropped and an added one. If the new subject is hidden, the
-   * added one stays anyway, because the lesson would otherwise vanish without a
-   * word. Messages have no subject to filter by.
+   * Changes in what the user wants to see. Messages have no subject to filter
+   * by.
+   *
+   * A lesson whose subject changes comes as a dropped and an added one. If the
+   * new subject is hidden, the added one stays anyway, because the lesson would
+   * otherwise vanish without a word.
    */
   visibleChanges(changes: Change[]): Change[] {
     const hideCancelled = this.settings.get<boolean>("filters.hideCancelled", false);
     const hideRemoved = this.settings.get<boolean>("filters.hideRemoved", false);
-    const allowed = (c: Change) => !(hideCancelled && c.cancelled) && !(hideRemoved && c.removed);
-    const shown = (c: Change) => allowed(c) && this.keep(c.subjects ?? []);
+    const kept = (c: Change | Slot) => this.keep(c.subjects ?? []);
+    const allowed = (c: Change | Slot) => !(hideCancelled && c.cancelled) && !(hideRemoved && c.removed);
+    const shown = (c: Change | Slot) => kept(c) && allowed(c);
 
-    const added = changes.filter((c) => c.kind === "lesson-added");
-    const dropped = changes.filter((c) => c.kind === "lesson-dropped");
-    // Without its partner. Each makes up for one parallel lesson of its subject.
-    const alone = (list: Change[], partners: Change[]) =>
-      list.filter((c, i) => list.slice(0, i).filter((x) => sameLesson(x, c)).length >= partners.filter((x) => sameLesson(x, c)).length);
-    const gone = alone(dropped, added).filter(shown);
-    const came = alone(added, dropped).filter(shown);
-    // A hidden lesson in the place of a shown one, unless as many shown ones
-    // took all of that time as are gone.
-    const count = (list: Change[], a: Change, d: Change) => list.filter((c) => covers(c, a, d)).length;
-    const replacing = added.filter(
-      (a) =>
-        allowed(a) &&
-        !dropped.some((d) => sameLesson(a, d)) &&
-        gone.some((d) => overlap(a, d) && count(came, a, d) < count(gone, a, d)),
-    );
-    // A cancellation with an info text also drops the lesson without it. When
-    // the user does not want to hear of the one, the other says nothing new.
-    const half = (c: Change) => c.kind === "lesson-dropped" && added.some((a) => sameLesson(a, c) && !allowed(a));
-    return changes.filter((c) => c.kind === "message-new" || (shown(c) && !half(c)) || replacing.includes(c));
+    // Fewer lessons that the user attends than before, and more of the hidden
+    // one. A lesson that was only cancelled is still there.
+    const replaces = (a: Change) => {
+      const same = (l: Slot) => l.subject === a.subject;
+      const lost = minutesWhere(a, (before, now) => {
+        const attended = before.filter(shown);
+        const left = now.filter((l) => shown(l) || (kept(l) && attended.some((b) => b.subject === l.subject)));
+        return attended.length > left.length && before.filter(same).length < now.filter(same).length;
+      });
+      return lost > Math.min(MIN_LOST, (minutes(a.end) - minutes(a.start)) / 2);
+    };
+    // A new info text drops a lesson and adds it again. If it comes with a
+    // state that the user hides, nothing is gone.
+    const onlyHidden = (d: Change) => {
+      const same = (l: Slot) => l.subject === d.subject;
+      return (d.now ?? []).some((l) => same(l) && !allowed(l)) && !minutesWhere(d, (before, now) => before.filter(same).length > now.filter(same).length);
+    };
+    return changes.filter((c) => {
+      if (c.kind === "message-new") return true;
+      if (c.kind === "lesson-added" && allowed(c) && replaces(c)) return true;
+      return shown(c) && !(c.kind === "lesson-dropped" && onlyHidden(c));
+    });
   }
 
   /**

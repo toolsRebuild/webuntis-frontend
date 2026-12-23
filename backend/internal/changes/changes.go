@@ -4,7 +4,6 @@
 package changes
 
 import (
-	"slices"
 	"sort"
 	"strings"
 
@@ -38,6 +37,21 @@ type Change struct {
 	// lesson, exam or homework. Subject has only the codes, or the info text of
 	// an event.
 	Subjects  []domain.Element `json:"subjects,omitempty"`
+	Cancelled bool             `json:"cancelled,omitempty"`
+	Removed   bool             `json:"removed,omitempty"`
+	// What the timetable had and has in the time of an added or dropped lesson,
+	// that lesson included. It shows what a lesson replaces, which can differ
+	// for each filter.
+	Before []Slot `json:"before,omitempty"`
+	Now    []Slot `json:"now,omitempty"`
+}
+
+// Slot is a lesson in Change.Before or Change.Now.
+type Slot struct {
+	Start     string           `json:"start"`
+	End       string           `json:"end"`
+	Subject   string           `json:"subject"` // as in Change
+	Subjects  []domain.Element `json:"subjects"`
 	Cancelled bool             `json:"cancelled,omitempty"`
 	Removed   bool             `json:"removed,omitempty"`
 }
@@ -95,7 +109,7 @@ func diffLessons(inBoth func(string) bool, old, cur *domain.Snapshot) []Change {
 	group(cur.Lessons, after)
 	group(old.Lessons, before)
 
-	var out, rests []Change
+	var out []Change
 	for _, k := range keys {
 		match := pairLessons(before[k], after[k])
 		used := make([]bool, len(before[k]))
@@ -103,6 +117,7 @@ func diffLessons(inBoth func(string) bool, old, cur *domain.Snapshot) []Change {
 			c := lessonChange(l)
 			if match[i] < 0 {
 				c.Kind = LessonAdded
+				c.Before, c.Now = during(l, old.Lessons), during(l, cur.Lessons)
 				if l.Cancelled && len(before[k]) > 0 {
 					c.Kind = Cancelled // its replacement at the same time took the old lesson
 				}
@@ -111,11 +126,6 @@ func diffLessons(inBoth func(string) bool, old, cur *domain.Snapshot) []Change {
 			}
 			used[match[i]] = true
 			prev := before[k][match[i]]
-			if l.End != "" && l.End < prev.End {
-				rest := lessonChange(prev)
-				rest.Kind, rest.Start = LessonDropped, l.End
-				rests = append(rests, rest)
-			}
 			switch {
 			case l.Cancelled && !prev.Cancelled:
 				c.Kind = Cancelled
@@ -134,32 +144,23 @@ func diffLessons(inBoth func(string) bool, old, cur *domain.Snapshot) []Change {
 			if !used[j] {
 				c := lessonChange(l)
 				c.Kind = LessonDropped
+				c.Before, c.Now = during(l, old.Lessons), during(l, cur.Lessons)
 				out = append(out, c)
 			}
-		}
-	}
-	// A lesson that only ends earlier is no change of its own (on days with
-	// short lessons they all do), but one whose second half went to another
-	// subject has lost that half.
-	found := out
-	for _, rest := range rests {
-		if slices.ContainsFunc(found, func(c Change) bool {
-			return c.Kind == LessonAdded && c.Subject != rest.Subject && c.Date == rest.Date &&
-				c.Start < rest.End && rest.Start < c.End && !wasThere(c, found)
-		}) {
-			out = append(out, rest)
 		}
 	}
 	return out
 }
 
-// wasThere reports whether the added lesson was there before at about the same
-// time and only ends earlier now, as on a day with short lessons.
-func wasThere(added Change, all []Change) bool {
-	return slices.ContainsFunc(all, func(c Change) bool {
-		return c.Kind == LessonDropped && c.Subject == added.Subject && c.Date == added.Date &&
-			c.Start < added.End && added.End < c.End
-	})
+// during returns the lessons that take place in the time of l.
+func during(l domain.Lesson, lessons []domain.Lesson) []Slot {
+	var out []Slot
+	for _, o := range lessons {
+		if o.Date == l.Date && o.Start < l.End && l.Start < o.End {
+			out = append(out, Slot{Start: o.Start, End: o.End, Subject: subject(o), Subjects: o.Subjects, Cancelled: o.Cancelled, Removed: o.Removed})
+		}
+	}
+	return out
 }
 
 // lessonChange is a change of l, still without its kind.

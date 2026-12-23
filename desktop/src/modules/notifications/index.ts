@@ -53,7 +53,7 @@ export async function announce(ctx: AppContext, changes: Change[], now = new Dat
   if (!list.length) return;
 
   // What only the filters need would just make the settings file longer.
-  const entries = list.map(({ end, subjects, cancelled, removed, ...change }) => ({ at: now.toISOString(), change }));
+  const entries = list.map(({ end, subjects, cancelled, removed, before, now: _, ...change }) => ({ at: now.toISOString(), change }));
   const history = [...entries, ...logged(ctx)];
   ctx.settings.set(HISTORY, history.slice(0, opt<number>(ctx, "historySize")));
 
