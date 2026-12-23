@@ -34,19 +34,53 @@ type Change struct {
 	Ref     string `json:"ref,omitempty"` // ID of the lesson, exam, homework or message
 }
 
-// Diff lists the changes from old to cur. Lessons, exams and homework are
-// only compared on days both windows cover, so moving the window is not a
-// change.
-func Diff(old, cur *domain.Snapshot) []Change {
-	if old == nil || cur == nil {
-		return nil
+// Baseline is what the next snapshot is compared with: for every section the
+// last snapshot in which untis could load it. A section that failed is empty
+// only because of the error. Compared, everything in it would be reported as
+// gone, and as new when it is back. The zero value compares with nothing.
+//
+// The CLI has a second source for the timetable and the exams when the first
+// one fails, and reports no error then. The two do not agree on every detail,
+// so each has its own baseline.
+type Baseline struct {
+	last map[string]map[string]*domain.Snapshot // by section and source
+}
+
+// Advance lists the changes from the baseline to cur and makes cur the new
+// baseline, both only for the sections cur could load. Lessons, exams and
+// homework are only compared on days both windows cover, so moving the window
+// is not a change.
+func (b *Baseline) Advance(cur *domain.Snapshot) []Change {
+	if b.last == nil {
+		b.last = map[string]map[string]*domain.Snapshot{}
 	}
 	var out []Change
-	inBoth := window(old, cur)
-	out = append(out, diffLessons(inBoth, old, cur)...)
-	out = append(out, diffExams(inBoth, old, cur)...)
-	out = append(out, diffHomework(inBoth, old, cur)...)
-	out = append(out, diffMessages(old, cur)...)
+	compare := func(section, source string, second bool, diff func(inBoth func(string) bool, old, cur *domain.Snapshot) []Change) {
+		if _, failed := cur.Errors[section]; failed {
+			return
+		}
+		if old := b.last[section][source]; old != nil && old != cur {
+			out = append(out, diff(window(old, cur), old, cur)...)
+		}
+		if b.last[section] == nil || !second {
+			// Forget the second source when the first one is back: compared
+			// with it, the next failure would repeat every change since.
+			b.last[section] = map[string]*domain.Snapshot{}
+		}
+		b.last[section][source] = cur
+	}
+	timetable, exams := cur.Meta.TimetableBy, cur.Meta.ExamsBy
+	derived := exams == "timetable_fallback"
+	if derived { // from whichever timetable there is
+		exams += "/" + timetable
+	}
+	compare("timetable", timetable, timetable == "jsonrpc", diffLessons)
+	compare("exams", exams, derived, diffExams)
+	if derived && timetable != "jsonrpc" { // the first timetable is back, so are its exams
+		delete(b.last["exams"], "timetable_fallback/jsonrpc")
+	}
+	compare("homework", "", false, diffHomework)
+	compare("messages", "", false, diffMessages)
 	sort.SliceStable(out, func(i, j int) bool {
 		return out[i].Date+out[i].Start < out[j].Date+out[j].Start
 	})
@@ -270,7 +304,8 @@ func diffHomework(inBoth func(string) bool, old, cur *domain.Snapshot) []Change 
 	return out
 }
 
-func diffMessages(old, cur *domain.Snapshot) []Change {
+// diffMessages needs no window: messages are the whole inbox.
+func diffMessages(_ func(string) bool, old, cur *domain.Snapshot) []Change {
 	before := map[string]bool{}
 	for _, m := range old.Messages {
 		before[m.ID] = true

@@ -68,7 +68,8 @@ type Service struct {
 	switchSeq   int // the last call of the data source before the current one
 	cache       map[string]cacheEntry
 	inflight    map[string]*call
-	seq         int // number of the last call
+	baseline    changes.Baseline // the overview the next refresh is compared with
+	seq         int              // number of the last call
 	overview    *domain.Snapshot
 	overviewSeq int    // number of the call that loaded overview
 	overviewKey string // its window
@@ -111,6 +112,7 @@ func (s *Service) onSettings(doc settings.Document) {
 		s.prov = s.factory(cfg)
 		s.switchSeq = s.seq
 		s.cache = map[string]cacheEntry{}
+		s.baseline = changes.Baseline{}
 		s.inflight = map[string]*call{} // nobody may join a call of the old provider
 		s.overview, s.overviewSeq, s.overviewKey = nil, 0, ""
 		s.lastErr = nil
@@ -287,9 +289,9 @@ func (s *Service) Refresh(ctx context.Context, fresh bool) (*domain.Snapshot, []
 		s.bus.Publish(events.TypeError, info)
 		return nil, nil, err
 	}
-	var diff []changes.Change
-	if s.cfg.DetectChanges && s.overview != nil && s.overview != snap {
-		diff = changes.Diff(s.overview, snap)
+	diff := s.baseline.Advance(snap) // also when switched off, or switching it on would report old changes
+	if !s.cfg.DetectChanges {
+		diff = nil
 	}
 	s.overview, s.overviewSeq, s.overviewKey = snap, seq, key
 	if seq > s.lastErrSeq {

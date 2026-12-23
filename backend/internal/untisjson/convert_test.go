@@ -133,6 +133,16 @@ func TestParseNow(t *testing.T) {
 	}
 }
 
+func TestExamSource(t *testing.T) {
+	p, err := Parse([]byte(`{"exams":{"source":"timetable_fallback","exams":[]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := p.ToSnapshot("test", time.Time{}).Meta.ExamsBy; got != "timetable_fallback" {
+		t.Errorf("got source %q, want timetable_fallback", got)
+	}
+}
+
 // BRO covers the group of AMB while his own is cancelled. With his name in both
 // IDs the two lessons could not be told apart.
 func TestSubstitutionKeepsTheLessonID(t *testing.T) {
