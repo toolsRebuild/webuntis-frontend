@@ -29,7 +29,7 @@ shell-test: sidecar
 # Release scripts: triple mapping, cross-compiling every web target, archives.
 script-test:
 	bash scripts/release_test.sh
-	node --test scripts/ai_disclosure_checker.test.mjs
+	node --test scripts/ai_disclosure_checker.test.mjs scripts/workflows.test.mjs
 
 test: backend-test frontend-test shell-test script-test
 

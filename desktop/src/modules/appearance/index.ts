@@ -89,7 +89,7 @@ export default defineModule({
       title: "Custom CSS",
       icon: "palette",
       order: 13,
-      description: "Applied after the built-in styles. Every colour, size and spacing is a CSS variable on :root (e.g. --accent, --c-exam, --radius).",
+      description: "Applied after the built-in styles. Every colour, size and spacing is a CSS variable on :root (e.g. --accent, --c-exam, --radius). It cannot load fonts or images from the internet.",
       fields: [
         { key: "ui.theme.customCss", type: "text", label: "Stylesheet", default: "", multiline: true, monospace: true, placeholder: ".lesson { font-weight: 600; }" },
       ],

@@ -384,8 +384,8 @@ export const de: Dictionary = {
   "Credentials file": "Zugangsdaten-Datei",
   "Optional --env path. Empty uses the CLI default.": "Optionaler --env-Pfad. Leer nutzt den CLI-Standard.",
   "Extra arguments": "Zusätzliche Argumente",
-  "Appended to every call, for CLI options without a field here. Press Enter to add.":
-    "Werden an jeden Aufruf angehängt, für CLI-Optionen ohne eigenes Feld. Mit Enter hinzufügen.",
+  "Appended when data is loaded or a code is looked up, for CLI options without a field here. Press Enter to add.":
+    "Werden angehängt, wenn Daten geladen oder Kürzel nachgeschlagen werden, für CLI-Optionen ohne eigenes Feld. Mit Enter hinzufügen.",
   "Timeout": "Zeitlimit",
   "Give up on a CLI call after this long.": "CLI-Aufrufe nach dieser Zeit abbrechen.",
 
@@ -431,8 +431,8 @@ export const de: Dictionary = {
   "Stripe": "Streifen",
   "Preview": "Vorschau",
   "Custom CSS": "Eigenes CSS",
-  "Applied after the built-in styles. Every colour, size and spacing is a CSS variable on :root (e.g. --accent, --c-exam, --radius).":
-    "Wird nach den eingebauten Stilen angewendet. Jede Farbe, Größe und jeder Abstand ist eine CSS-Variable auf :root (z. B. --accent, --c-exam, --radius).",
+  "Applied after the built-in styles. Every colour, size and spacing is a CSS variable on :root (e.g. --accent, --c-exam, --radius). It cannot load fonts or images from the internet.":
+    "Wird nach den eingebauten Stilen angewendet. Jede Farbe, Größe und jeder Abstand ist eine CSS-Variable auf :root (z. B. --accent, --c-exam, --radius). Schriften und Bilder aus dem Internet kann es nicht laden.",
   "Stylesheet": "Stylesheet",
 
   // --- subjects & filters --------------------------------------------------
